@@ -17,6 +17,8 @@ LOCAL_DIR := $(GET_LOCAL_DIR)
 
 MODULE := $(LOCAL_DIR)
 
+TRUSTY_APP_NAME := keymint
+
 MANIFEST := $(LOCAL_DIR)/manifest.json
 
 MODULE_SRCS += \
@@ -37,5 +39,11 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/tipc/rust \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \
+
+TRUSTY_KM_WITH_HWWSK_SUPPORT ?= true
+ifeq (true,$(call TOBOOL,$(TRUSTY_KM_WITH_HWWSK_SUPPORT)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="with_hwwsk_support"'
+endif
 
 include make/trusted_app.mk
