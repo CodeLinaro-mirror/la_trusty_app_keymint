@@ -83,7 +83,7 @@ impl<'s> Serialize<'s> for KMMessage {
         &'a self,
         serializer: &mut S,
     ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&self.0.as_slice())
+        serializer.serialize_bytes(self.0.as_slice())
     }
 }
 
@@ -131,7 +131,7 @@ impl Service for KMService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        info!("Accepted connection from uuid {:?}.", peer);
+        debug!("Accepted connection from uuid {:?}.", peer);
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
 
@@ -185,19 +185,19 @@ fn get_system_state_provisioning_flag() -> Result<ProvisioningAllowedFlagValues,
 
 /// Indicate whether provisioning is allowed.
 fn provisioning_allowed() -> Result<bool, Error> {
-    Ok(match get_system_state_provisioning_flag()? {
-        ProvisioningAllowedFlagValues::ProvisioningAllowed => true,
-        _ => false,
-    })
+    Ok(matches!(
+        get_system_state_provisioning_flag()?,
+        ProvisioningAllowedFlagValues::ProvisioningAllowed
+    ))
 }
 
 /// Indicate whether provisioning is allowed during boot.
 fn provisioning_allowed_at_boot() -> Result<bool, Error> {
-    Ok(match get_system_state_provisioning_flag()? {
-        ProvisioningAllowedFlagValues::ProvisioningAllowed => true,
-        ProvisioningAllowedFlagValues::ProvisioningAllowedAtBoot => true,
-        _ => false,
-    })
+    Ok(matches!(
+        get_system_state_provisioning_flag()?,
+        ProvisioningAllowedFlagValues::ProvisioningAllowed
+            | ProvisioningAllowedFlagValues::ProvisioningAllowedAtBoot
+    ))
 }
 
 /// TIPC service implementation for communication with components outside Trusty (notably the
@@ -398,7 +398,7 @@ impl Service for KMLegacyService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        info!("Accepted connection from uuid {:?}.", peer);
+        debug!("Accepted connection from uuid {:?}.", peer);
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
 
@@ -500,7 +500,7 @@ impl Service for KMSecureService {
             error!("access policy rejected the uuid: {:?}", peer);
             return Ok(ConnectResult::CloseConnection);
         }
-        info!("Accepted connection from uuid {:?}.", peer);
+        debug!("Accepted connection from uuid {:?}.", peer);
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
 
