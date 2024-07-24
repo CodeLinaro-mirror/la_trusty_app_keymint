@@ -30,7 +30,7 @@ use kmr_crypto_boring::{
     hmac::BoringHmac, rsa::BoringRsa, sha256::BoringSha256,
 };
 use kmr_ta::{HardwareInfo, RpcInfo, RpcInfoV3};
-use log::info;
+use log::debug;
 
 fn log_formatter(record: &log::Record) -> String {
     // line number should be present, so keeping it simple by just returning a 0.
@@ -45,7 +45,7 @@ fn main() {
         .format(&log_formatter);
     trusty_log::init_with_config(config);
 
-    info!("Hello from Keymint Rust!");
+    debug!("Hello from Keymint Rust!");
 
     let hw_info = HardwareInfo {
         version_number: 3,
@@ -92,7 +92,7 @@ fn main() {
     };
     let dev = kmr_ta::device::Implementation {
         keys: Box::new(TrustyKeys),
-        sign_info: Box::new(CertSignInfo),
+        sign_info: Some(Box::new(CertSignInfo)),
         attest_ids: Some(Box::new(AttestationIds)),
         sdd_mgr: Some(Box::new(shared_sdd_mgr)),
         bootloader: Box::new(kmr_ta::device::BootloaderDone),

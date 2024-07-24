@@ -30,18 +30,17 @@ use kmr_ta::device::{
 use log::info;
 use protobuf::{self, Message};
 use storage::{OpenMode, Port, SecureFile, Session};
-use trusty_sys;
 
 #[cfg(feature = "soft_attestation_fallback")]
 mod software;
 
 /// Name of file holding attestation device ID information; matches the `kAttestationIdsFileName`
 /// value in `secure_storage_manager.cpp` for back-compatibility.
-const KM_ATTESTATION_ID_FILENAME: &'static str = "AttestationIds";
+const KM_ATTESTATION_ID_FILENAME: &str = "AttestationIds";
 
 /// Filename prefix for files holding attestation keys and certificates; matches the
 /// `kAttestKeyCertPrefix` value in `secure_storage_manager.cpp` for back-compatibility.
-const KM_ATTESTATION_KEY_CERT_PREFIX: &'static str = "AttestKeyCert";
+const KM_ATTESTATION_KEY_CERT_PREFIX: &str = "AttestKeyCert";
 
 /// Maximum size of each attestation certificate
 const MAX_CERT_SIZE: usize = 2048;
@@ -166,7 +165,7 @@ pub(crate) fn append_attestation_cert_chain(
     algorithm: SigningAlgorithm,
     cert_data: &[u8],
 ) -> Result<(), Error> {
-    if cert_data.len() == 0 {
+    if cert_data.is_empty() {
         return Err(km_err!(InvalidInputLength, "received a certificate of length 0"));
     }
 
@@ -200,7 +199,7 @@ pub(crate) fn append_attestation_cert_chain(
 /// Tries to read the file containing the attestation key delete only the certificate section.
 pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Result<(), Error> {
     let mut attestation_key_data = read_attestation_key_content(algorithm)?;
-    if attestation_key_data.get_certs().len() == 0 {
+    if attestation_key_data.get_certs().is_empty() {
         // No certs found, nothing to delete.
         return Ok(());
     }
@@ -221,6 +220,7 @@ pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Resul
 }
 
 /// Creates a new attestation IDs file and saves the provided data there
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn provision_attestation_id_file(
     brand: &[u8],
     product: &[u8],
@@ -236,32 +236,32 @@ pub(crate) fn provision_attestation_id_file(
 
     let mut attestation_ids = keymaster_attributes::AttestationIds::new();
 
-    if brand.len() > 0 {
+    if !brand.is_empty() {
         attestation_ids.set_brand(try_to_vec(brand)?);
     }
-    if device.len() > 0 {
+    if !device.is_empty() {
         attestation_ids.set_device(try_to_vec(device)?);
     }
-    if product.len() > 0 {
+    if !product.is_empty() {
         attestation_ids.set_product(try_to_vec(product)?);
     }
-    if serial.len() > 0 {
+    if !serial.is_empty() {
         attestation_ids.set_serial(try_to_vec(serial)?);
     }
-    if imei.len() > 0 {
+    if !imei.is_empty() {
         attestation_ids.set_imei(try_to_vec(imei)?);
     }
-    if meid.len() > 0 {
+    if !meid.is_empty() {
         attestation_ids.set_meid(try_to_vec(meid)?);
     }
-    if manufacturer.len() > 0 {
+    if !manufacturer.is_empty() {
         attestation_ids.set_manufacturer(try_to_vec(manufacturer)?);
     }
-    if model.len() > 0 {
+    if !model.is_empty() {
         attestation_ids.set_model(try_to_vec(model)?);
     }
     match maybe_imei2 {
-        Some(imei2) if imei2.len() > 0 => {
+        Some(imei2) if !imei2.is_empty() => {
             attestation_ids.set_second_imei(try_to_vec(imei2)?);
         }
         _ => (),
@@ -471,6 +471,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
     }
 }
 
+#[allow(dead_code)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,7 +584,8 @@ mod tests {
         delete_key_file(algorithm);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn read_ec_rsa_certificates() {
         read_certificates_test(SigningAlgorithm::Rsa);
         read_certificates_test(SigningAlgorithm::Ec);
@@ -616,7 +618,8 @@ mod tests {
         Ok(key)
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn multiple_attestation_calls_work() {
         let ec_test_key =
             get_test_attestation_key(SigningAlgorithm::Ec).expect("Couldn't get test key");
@@ -683,7 +686,8 @@ mod tests {
         delete_key_file(algorithm);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn read_ec_rsa_key() {
         read_key_test(SigningAlgorithm::Rsa);
         read_key_test(SigningAlgorithm::Ec);
@@ -701,17 +705,20 @@ mod tests {
         delete_key_file(algorithm);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn read_sec1_private_ec_key() {
         read_non_pkcs8_key_test(SigningAlgorithm::Ec);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn read_pkcs1_rsa_key() {
         read_non_pkcs8_key_test(SigningAlgorithm::Rsa);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn unprovisioned_keys_certs_reads_produces_error() {
         if check_key_file_exists(SigningAlgorithm::Ec) {
             delete_key_file(SigningAlgorithm::Ec);
@@ -726,7 +733,8 @@ mod tests {
         expect!(read_attestation_key(key_type).is_err(), "Shouldn't be able to read a key");
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn provision_certs_test() {
         provision_certs_test_impl(SigningAlgorithm::Ec, true);
         provision_certs_test_impl(SigningAlgorithm::Rsa, true);
@@ -782,7 +790,8 @@ mod tests {
         );
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn clear_certificate_chain_works_when_unprovisioned() {
         clear_certificate_chain_works_when_unprovisioned_impl(SigningAlgorithm::Ec);
         clear_certificate_chain_works_when_unprovisioned_impl(SigningAlgorithm::Rsa);
@@ -813,13 +822,15 @@ mod tests {
         delete_key_file(algorithm);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn clear_certificate_chain_works() {
         clear_certificate_chain_works_impl(SigningAlgorithm::Ec);
         clear_certificate_chain_works_impl(SigningAlgorithm::Rsa);
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn unprovisioned_attestation_ids_do_not_error() {
         if check_attestation_id_file_exists() {
             delete_attestation_id_file();
@@ -838,7 +849,8 @@ mod tests {
         expect_eq!(attestation_ids.imei2.len(), 0, "imei2 should be empty");
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn single_attestation_id_field() {
         let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
 
@@ -893,7 +905,8 @@ mod tests {
         );
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn test_provision_attestation_id_file() {
         let brand = b"unknown brand";
         let product = b"";
@@ -993,7 +1006,8 @@ mod tests {
         expect_eq!(attestation_ids_info.imei2, expected_imei2.to_vec(), "imei2 doesn't match");
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn all_attestation_id_fields() {
         let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
         let mut attestation_ids = keymaster_attributes::AttestationIds::new();
@@ -1076,7 +1090,8 @@ mod tests {
         );
     }
 
-    #[test]
+    // This test should be run manually as it writes to storage.
+    // #[test]
     fn delete_attestation_ids_file() {
         let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
         let raw_protobuf = [10, 9, 110, 101, 119, 32, 98, 114, 97, 110, 100];
