@@ -21,6 +21,8 @@ mod ffi_bindings;
 mod ipc_manager;
 mod key_wrapper;
 mod keybox;
+// Trusty should not lint generated code
+#[allow(warnings)]
 mod keymaster_attributes;
 mod keys;
 mod monotonic_clock;
