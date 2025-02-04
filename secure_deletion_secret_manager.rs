@@ -231,7 +231,7 @@ impl TrustySecureDeletionSecretManager {
     // empty file on the file system, but this should be fine because we treat an empty file in the
     // same way we treat a non-existing file.
     fn get_factory_reset_secret_impl<'a>(
-        &'a self,
+        &'_ self,
         session: Option<&'a mut Session>,
     ) -> Result<RetrieveSecureDeletionSecretFileData<'a>, Error> {
         // Checking if we already have a cached secret we can return
