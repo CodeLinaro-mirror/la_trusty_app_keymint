@@ -18,14 +18,15 @@ use crate::secure_storage_manager;
 use alloc::{rc::Rc, vec::Vec};
 use core::{cell::RefCell, mem};
 use keymint_access_policy::{
-    keymint_check_secure_target_access_policy_provisioning, keymint_check_target_access_policy,
+    keymint_check_secure_target_access_policy_provisioning, KEYMINT_ACCESSIBLE_UUIDS,
 };
 use kmr_common::{
     crypto, km_err,
     wire::legacy::{
-        self, AppendAttestationCertChainResponse, ClearAttestationCertChainResponse,
+        self, AppendAttestationCertChainResponse, AppendUdsCertificateResponse,
+        ClearAttestationCertChainResponse, ClearUdsCertificateResponse,
         ConfigureBootPatchlevelResponse, GetAuthTokenKeyResponse, GetDeviceInfoResponse,
-        GetVersion2Response, GetVersionResponse, SetAttestationIdsKM3Response,
+        GetUdsCertsResponse, GetVersion2Response, GetVersionResponse, SetAttestationIdsKM3Response,
         SetAttestationIdsResponse, SetAttestationKeyResponse, SetBootParamsResponse,
         SetWrappedAttestationKeyResponse, TrustyMessageId, TrustyPerformOpReq, TrustyPerformOpRsp,
         TrustyPerformSecureOpReq, TrustyPerformSecureOpRsp,
@@ -384,6 +385,14 @@ impl KMLegacyService {
                 )?;
                 Ok(TrustyPerformOpRsp::SetAttestationIdsKM3(SetAttestationIdsKM3Response {}))
             }
+            TrustyPerformOpReq::AppendUdsCertificate(req) => {
+                secure_storage_manager::append_uds_cert_chain(&req.cert_data)?;
+                Ok(TrustyPerformOpRsp::AppendUdsCertificate(AppendUdsCertificateResponse {}))
+            }
+            TrustyPerformOpReq::ClearUdsCertificate(..) => {
+                secure_storage_manager::maybe_delete_uds_cert_chain()?;
+                Ok(TrustyPerformOpRsp::ClearUdsCertificate(ClearUdsCertificateResponse {}))
+            }
         }
     }
 }
@@ -468,6 +477,11 @@ impl KMSecureService {
                     device_ids: self.km_ta.borrow().rpc_device_info()?,
                 }))
             }
+            TrustyPerformSecureOpReq::GetUdsCerts(_) => {
+                Ok(TrustyPerformSecureOpRsp::GetUdsCerts(GetUdsCertsResponse {
+                    uds_certs: self.km_ta.borrow().uds_certs()?,
+                }))
+            }
             TrustyPerformSecureOpReq::SetAttestationIds(req) => {
                 secure_storage_manager::provision_attestation_id_file(
                     &req.brand,
@@ -496,10 +510,6 @@ impl Service for KMSecureService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        if !keymint_check_target_access_policy(peer) {
-            error!("access policy rejected the uuid: {:?}", peer);
-            return Ok(ConnectResult::CloseConnection);
-        }
         debug!("Accepted connection from uuid {:?}.", peer);
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
@@ -594,7 +604,8 @@ pub fn handle_port_connections(
                 e
             )
         })?
-        .allow_ta_connect();
+        .allow_ta_connect()
+        .allowed_uuids(&KEYMINT_ACCESSIBLE_UUIDS);
     dispatcher.add_service(Rc::new(sec_service), cfg).map_err(|e| {
         km_err!(UnknownError, "could not add secure service to dispatcher: {:?}", e)
     })?;

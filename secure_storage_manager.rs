@@ -17,6 +17,7 @@
 use crate::keybox;
 use crate::keymaster_attributes;
 use alloc::{format, string::String, vec::Vec};
+use keymaster_attributes::UdsCerts;
 use kmr_common::{
     crypto::{self, KeyMaterial},
     km_err, try_to_vec, vec_try, vec_try_with_capacity,
@@ -27,7 +28,7 @@ use kmr_common::{
 use kmr_ta::device::{
     RetrieveAttestationIds, RetrieveCertSigningInfo, SigningAlgorithm, SigningKeyType,
 };
-use log::info;
+use log::{error, info};
 use protobuf::{self, Message};
 use storage::{OpenMode, Port, SecureFile, Session};
 
@@ -42,10 +43,16 @@ const KM_ATTESTATION_ID_FILENAME: &str = "AttestationIds";
 /// `kAttestKeyCertPrefix` value in `secure_storage_manager.cpp` for back-compatibility.
 const KM_ATTESTATION_KEY_CERT_PREFIX: &str = "AttestKeyCert";
 
+/// Filename for holding UDS Certificate.
+const KM_RKP_UDS_CERT_FILENAME: &str = "UdsCerts";
+
 /// Maximum size of each attestation certificate
 const MAX_CERT_SIZE: usize = 2048;
 /// Maximum number of attestation certificates
 const MAX_CERT_CHAIN_LEN: usize = 3;
+
+/// Maximum number of UDS certificates
+const MAX_UDS_CERT_CHAIN_LEN: usize = 3;
 
 /// Return the filename for the file holding attestation keys and certificates for the specified
 /// signing algorithm.
@@ -158,6 +165,68 @@ pub(crate) fn provision_attestation_key_file(
     write_protobuf_to_attestation_key_file(algorithm, attestation_key)
 }
 
+/// Creates and empty UDS certificates file
+fn create_uds_cert_file() -> Result<OpenSecureFile, Error> {
+    OpenSecureFile::new(KM_RKP_UDS_CERT_FILENAME)
+}
+
+/// Delete the existing UDS certificates file
+fn delete_uds_cert_file() -> Result<(), Error> {
+    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+        km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
+    })?;
+    session.remove(KM_RKP_UDS_CERT_FILENAME).map_err(|e| {
+        km_err!(
+            SecureHwCommunicationFailed,
+            "failed to delete {:?}: {:?}",
+            KM_RKP_UDS_CERT_FILENAME,
+            e
+        )
+    })?;
+    Ok(())
+}
+
+fn write_protobuf_to_uds_cert_file(uds_cert_pb: UdsCerts) -> Result<(), Error> {
+    let serialized_buffer = uds_cert_pb.write_to_bytes().map_err(|e| {
+        km_err!(SecureHwCommunicationFailed, "couldn't serialize UdsCerts: {:?}", e)
+    })?;
+
+    let mut file = create_uds_cert_file()?;
+    file.write_all(&serialized_buffer).map_err(|e| {
+        km_err!(SecureHwCommunicationFailed, "failed to provision UdsCerts file: {:?}", e)
+    })?;
+    Ok(())
+}
+
+/// Tries to read the file containing the UdsCerts and append a cert on it.
+/// If the file doesn't exist it will create it and save the provided key.
+pub(crate) fn append_uds_cert_chain(cert_data: &[u8]) -> Result<(), Error> {
+    if cert_data.is_empty() || cert_data.len() > MAX_CERT_SIZE {
+        return Err(km_err!(
+            InvalidArgument,
+            "Invalid certificate size: {}, max size {}",
+            cert_data.len(),
+            MAX_CERT_SIZE
+        ));
+    }
+
+    let mut uds_cert_pb = read_uds_cert_content()?;
+    let cert_chain_len = uds_cert_pb.get_certs().len();
+    if cert_chain_len >= MAX_UDS_CERT_CHAIN_LEN {
+        return Err(km_err!(
+            InvalidArgument,
+            "cannot accept more certificates, {} already provisioned",
+            cert_chain_len
+        ));
+    }
+
+    let mut cert = keymaster_attributes::AttestationCert::new();
+    cert.set_content(try_to_vec(cert_data)?);
+    uds_cert_pb.mut_certs().push(cert);
+
+    write_protobuf_to_uds_cert_file(uds_cert_pb)
+}
+
 /// Tries to read the file containing the attestation key and certificates and adds a certificate to
 /// it if there is still space left on the certificate section. If the file doesn't exist it will
 /// create it and save the provided certificate.
@@ -196,6 +265,27 @@ pub(crate) fn append_attestation_cert_chain(
     write_protobuf_to_attestation_key_file(algorithm, attestation_key_data)
 }
 
+/// Tries to read the file containing the UdsCert. It's fine if that file is clear, or will try to
+/// delete it. After this call, all "read" operation will get a default <UdsCerts> object.
+pub(crate) fn maybe_delete_uds_cert_chain() -> Result<(), Error> {
+    let mut uds_cert_pb = read_uds_cert_content()?;
+    if uds_cert_pb.get_certs().is_empty() {
+        // No certs found, nothing to delete.
+        return Ok(());
+    }
+    delete_uds_cert_file()?;
+    uds_cert_pb = read_uds_cert_content()?;
+    let cert_chain_len = uds_cert_pb.get_certs().len();
+    if cert_chain_len != 0 {
+        return Err(km_err!(
+            UnknownError,
+            "couldn't delete all certificates, found {}",
+            cert_chain_len
+        ));
+    }
+    Ok(())
+}
+
 /// Tries to read the file containing the attestation key delete only the certificate section.
 pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Result<(), Error> {
     let mut attestation_key_data = read_attestation_key_content(algorithm)?;
@@ -209,7 +299,7 @@ pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Resul
     let attestation_key_data = read_attestation_key_content(algorithm)?;
     let cert_chain_len = attestation_key_data.get_certs().len();
     if cert_chain_len != 0 {
-        log::error!("Couldn't delete all certificates, found {}", cert_chain_len);
+        error!("Couldn't delete all certificates, found {}", cert_chain_len);
         return Err(km_err!(
             UnknownError,
             "couldn't delete all certificates, found {}",
@@ -298,7 +388,10 @@ fn get_file_contents(file_name: &str) -> Result<Option<Vec<u8>>, Error> {
     // retrieving attestation IDs on unprovisioned devices.
     let file = match session.open_file(file_name, OpenMode::Open) {
         Ok(file) => file,
-        Err(storage::Error::Code(trusty_sys::Error::NotFound)) => return Ok(None),
+        Err(storage::Error::Code(trusty_sys::Error::NotFound)) => {
+            info!("{file_name:?} NotFound");
+            return Ok(None);
+        }
         Err(e) => {
             return Err(km_err!(
                 SecureHwCommunicationFailed,
@@ -368,6 +461,34 @@ fn read_attestation_key_content(
         None => keymaster_attributes::AttestationKey::new(),
     };
     Ok(pb)
+}
+
+/// Retrieve that Uds certificate information
+/// Returns an empty protobuf when file is not found to match c++ behavior
+fn read_uds_cert_content() -> Result<UdsCerts, Error> {
+    let uds_cert_file_pb = match get_file_contents(KM_RKP_UDS_CERT_FILENAME)? {
+        Some(content) => Message::parse_from_bytes(&content)
+            .map_err(|e| km_err!(UnknownError, "failed to parse UdsCerts proto: {:?}", e))?,
+        None => UdsCerts::new(),
+    };
+    Ok(uds_cert_file_pb)
+}
+
+/// Retrieve the UdsCerts from the file in secure storage.
+pub(crate) fn read_uds_cert() -> Result<Vec<keymint::Certificate>, Error> {
+    let mut uds_certs_pb: UdsCerts = read_uds_cert_content()?;
+
+    let certs = uds_certs_pb.take_certs();
+    let num_certs = certs.len();
+    if num_certs == 0 {
+        return Err(km_err!(UnknownError, "UdsCerts file found but it had nothing"));
+    }
+    let mut certificates = vec_try_with_capacity!(num_certs)?;
+    for mut cert in certs {
+        let km_cert_pb = keymint::Certificate { encoded_certificate: cert.take_content() };
+        certificates.push(km_cert_pb);
+    }
+    Ok(certificates)
 }
 
 /// Tries to parse an EC private key as a SEC1 private EC key. If that fails, it tries to parse it
@@ -508,6 +629,12 @@ mod tests {
             Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
         let file_name = get_key_slot_file_name(algorithm);
         session.open_file(&file_name, OpenMode::Open).is_ok()
+    }
+
+    fn check_uds_certs_file_exists() -> bool {
+        let mut session =
+            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        session.open_file(KM_RKP_UDS_CERT_FILENAME, OpenMode::Open).is_ok()
     }
 
     fn delete_attestation_id_file() {
@@ -827,6 +954,66 @@ mod tests {
     fn clear_certificate_chain_works() {
         clear_certificate_chain_works_impl(SigningAlgorithm::Ec);
         clear_certificate_chain_works_impl(SigningAlgorithm::Rsa);
+    }
+
+    // This test should be run manually as it writes to storage.
+    // #[test]
+    fn provision_uds_certs_works() {
+        if check_uds_certs_file_exists() {
+            delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+        }
+        let cert1 = [b'a'; 500].as_slice();
+        let cert2 = [b'b'; 500].as_slice();
+        let cert3 = [b'c'; 500].as_slice();
+        let certs = [cert1, cert2, cert3];
+        for cert_data in certs.iter() {
+            append_uds_cert_chain(cert_data).expect("Couldn't provision UdsCerts");
+        }
+        expect!(
+            append_uds_cert_chain(cert3).is_err(),
+            "Shouldn't be able to add more certificates"
+        );
+
+        let read_uds_certs = read_uds_cert().expect("Couldn't read attestation key");
+        for i in 0..certs.len() {
+            expect_eq!(certs[i], read_uds_certs[i].encoded_certificate, "Uds Certs didn't match");
+        }
+
+        delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+    }
+
+    // This test should be run manually as it writes to storage.
+    // #[test]
+    fn clear_uds_certs_works() {
+        if check_uds_certs_file_exists() {
+            delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+        }
+        let cert = [b'a'; 500].as_slice();
+        append_uds_cert_chain(cert).expect("Couldn't provision certificate");
+        let read_certs = read_uds_cert().expect("Couldn't get UdsCerts from storage");
+        expect_eq!(read_certs.len(), 1, "Didn't get all certificates back");
+
+        maybe_delete_uds_cert_chain().expect("Couldn't delete UdsCerts file");
+
+        expect!(read_uds_cert().is_err(), "Certificates were not deleted");
+    }
+
+    // This test should be run manually as it writes to storage.
+    // #[test]
+    fn get_clear_uds_certs_after_delete_works() {
+        if check_uds_certs_file_exists() {
+            delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+        }
+        let cert = [b'a'; 500].as_slice();
+        append_uds_cert_chain(cert).expect("Couldn't provision certificate");
+        let read_certs = read_uds_cert().expect("Couldn't get UdsCerts from storage");
+        expect_eq!(read_certs.len(), 1, "Didn't get all certificates back");
+
+        maybe_delete_uds_cert_chain().expect("couldn't delete UdsCerts file");
+
+        let expected_clear_uds_cert =
+            read_uds_cert_content().expect("Couldn't get a default UdsCerts objec");
+        expect_eq!(expected_clear_uds_cert.certs.len(), 0, "Not a clear UdsCerts object");
     }
 
     // This test should be run manually as it writes to storage.
