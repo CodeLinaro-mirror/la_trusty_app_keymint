@@ -289,7 +289,7 @@ impl TrustySecureDeletionSecretManager {
     fn get_factory_reset_secret_impl<'a>(
         &'a self,
         session: Option<&'a mut Session>,
-    ) -> Result<RetrieveSecureDeletionSecretFileData, Error> {
+    ) -> Result<RetrieveSecureDeletionSecretFileData<'a>, Error> {
         // Checking if we already have a cached secret we can return
         if let Some(secret) = self.factory_reset_secret.borrow_mut().deref_mut() {
             return Ok(RetrieveSecureDeletionSecretFileData::CachedDataFound(SecureDeletionData {
