@@ -1,0 +1,6 @@
+{
+    "app_name": "keymint_commservice_trusted_app",
+    "uuid": "f199e0c1-0826-4b83-88b3-ea68a5821bff",
+    "min_heap": 118784,
+    "min_stack": 65536
+}
