@@ -24,11 +24,17 @@ use android_keymint_trusty_commservice::aidl::android::keymint::trusty::commserv
 use android_keymint_trusty_commservice::binder;
 use alloc::vec::Vec;
 use alloc::rc::Rc;
+use core::ffi::CStr;
 use log::info;
 use tipc::{service_dispatcher, wrap_service, Manager, PortCfg, TipcError};
 use rpcbinder::RpcServer;
 
 const KEYMINT_COMMSERVICE_PORT: &str = "com.android.trusty.keymint.commservice";
+const KEYMINT_PORT: &CStr = c"com.android.trusty.keymint";
+
+/// Constants to indicate whether or not to include/expect more messages when splitting and then
+/// assembling the large responses sent from the TA to the HAL.
+const NEXT_MESSAGE_SIGNAL_TRUE: u8 = 0b00000001u8;
 
 /// KeyMint ICommService binder.
 pub struct KeymintTrustyComm;
@@ -44,9 +50,42 @@ impl KeymintTrustyComm {
 }
 
 impl ICommService for KeymintTrustyComm {
-    fn execute_transact(&self, _req_data: &[u8]) -> binder::Result<Vec<u8>> {
-        // TODO(b/376340041): Connect to the KeyMint TA for request processing.
-        Ok(Vec::new())
+    #[allow(dependency_on_unit_never_type_fallback)]
+    fn execute_transact(&self, req_data: &[u8]) -> binder::Result<Vec<u8>> {
+        let handle = tipc::Handle::connect(KEYMINT_PORT).map_err(|e| {
+            binder::Status::new_exception_str(
+                binder::ExceptionCode::TRANSACTION_FAILED,
+                Some(format!("failed to connect to Trusty port: {KEYMINT_PORT:?}. {e:?}")),
+            )
+        })?;
+        handle.send(&req_data).map_err(|e| {
+            binder::Status::new_exception_str(
+                binder::ExceptionCode::TRANSACTION_FAILED,
+                Some(format!("failed to send the request via tipc channel:{e:?}")),
+            )
+        })?;
+        let mut expect_more_msgs = true;
+        let mut full_rsp = Vec::new();
+        let mut recv_buf = Vec::new();
+        while expect_more_msgs {
+            recv_buf.clear();
+            handle.recv(&mut recv_buf).map_err(|e| {
+                binder::Status::new_exception_str(
+                    binder::ExceptionCode::TRANSACTION_FAILED,
+                    Some(format!("failed to receive the response via tipc channel: {e:?}")),
+                )
+            })?;
+            let current_rsp_content;
+            (expect_more_msgs, current_rsp_content) = extract_rsp(&recv_buf)?;
+            full_rsp.try_reserve(current_rsp_content.len()).map_err(|_| {
+                binder::Status::new_exception_str(
+                    binder::ExceptionCode::TRANSACTION_FAILED,
+                    Some(format!("failed to reserve memory for the response")),
+                )
+            })?;
+            full_rsp.extend_from_slice(current_rsp_content);
+        }
+        Ok(full_rsp)
     }
 }
 
@@ -76,4 +115,24 @@ pub fn main_loop() -> Result<(), TipcError> {
     Manager::<_, _, 1, 1>::new_with_dispatcher(dispatcher, [])
         .expect("Manager could not be created")
         .run_event_loop()
+}
+
+/// A helper method to be used in the [`execute`] method above, in order to handle
+/// responses received from the TA, especially those which are larger than the capacity of the
+/// channel between the HAL and the TA.
+/// This inspects the message, checks the first byte to see if the response arrives in multiple
+/// messages. A boolean indicating whether or not to wait for the next message and the
+/// response content (with the first byte stripped off) are returned to
+/// the HAL service . Implementation of this method must be in sync with its counterpart
+/// in the `kmr-ta` crate.
+///
+/// TODO(b/376340041): Remove duplication of this method in host.
+fn extract_rsp(rsp: &[u8]) -> binder::Result<(bool, &[u8])> {
+    if rsp.len() < 2 {
+        return Err(binder::Status::new_exception_str(
+            binder::ExceptionCode::ILLEGAL_ARGUMENT,
+            Some("message is too small to extract the response data".to_string()),
+        ));
+    }
+    Ok((rsp[0] == NEXT_MESSAGE_SIGNAL_TRUE, &rsp[1..]))
 }
