@@ -2,5 +2,21 @@
     "app_name": "keymint_lib",
     "uuid": "d322eec9-6d03-49fa-821c-1ccd2705719c",
     "min_heap": 118784,
-    "min_stack": 65536
+    "min_stack": 65536,
+    "start_ports": [
+        {
+            "name": "com.android.trusty.keymaster",
+            "flags": {
+                "allow_ta_connect": false,
+                "allow_ns_connect": true
+            }
+        },
+        {
+            "name": "com.android.trusty.keymint",
+            "flags": {
+                "allow_ta_connect": false,
+                "allow_ns_connect": true
+            }
+        }
+    ]
 }
