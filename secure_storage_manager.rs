@@ -16,6 +16,7 @@
 //! Module used to interact with keymint secure storage data.
 use crate::keybox;
 use crate::keymaster_attributes;
+use crate::SS_PORT;
 use alloc::{format, string::String, vec::Vec};
 use keymaster_attributes::UdsCerts;
 use kmr_common::{
@@ -30,7 +31,7 @@ use kmr_ta::device::{
 };
 use log::{error, info};
 use protobuf::{self, Message};
-use storage::{OpenMode, Port, SecureFile, Session};
+use storage::{OpenMode, SecureFile, Session};
 
 #[cfg(feature = "soft_attestation_fallback")]
 mod software;
@@ -75,7 +76,7 @@ struct OpenSecureFile {
 impl OpenSecureFile {
     /// Opens a secure storage session and creates the requested file
     fn new(file_name: &str) -> Result<Self, Error> {
-        let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+        let mut session = Session::new(SS_PORT, true).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "couldn't create storage session: {:?}", e)
         })?;
         let secure_file = session.open_file(file_name, OpenMode::Create).map_err(|e| {
@@ -172,7 +173,7 @@ fn create_uds_cert_file() -> Result<OpenSecureFile, Error> {
 
 /// Delete the existing UDS certificates file
 fn delete_uds_cert_file() -> Result<(), Error> {
-    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+    let mut session = Session::new(SS_PORT, true).map_err(|e| {
         km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
     })?;
     session.remove(KM_RKP_UDS_CERT_FILENAME).map_err(|e| {
@@ -370,7 +371,7 @@ pub(crate) fn provision_attestation_id_file(
 
 /// Delete all attestation IDs from secure storage.
 pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
-    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+    let mut session = Session::new(SS_PORT, true).map_err(|e| {
         km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
     })?;
     session.remove(KM_ATTESTATION_ID_FILENAME).map_err(|e| {
@@ -381,7 +382,7 @@ pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
 
 /// Return the contents of the specified file in secure storage.
 fn get_file_contents(file_name: &str) -> Result<Option<Vec<u8>>, Error> {
-    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+    let mut session = Session::new(SS_PORT, true).map_err(|e| {
         km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
     })?;
     // Distinguishing between file not found and other errors, so we can match c++ behavior when
@@ -619,33 +620,28 @@ mod tests {
 
     fn delete_key_file(algorithm: SigningAlgorithm) {
         let file_name = get_key_slot_file_name(algorithm);
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.remove(&file_name).expect("Couldn't delete attestation file.");
     }
 
     fn check_key_file_exists(algorithm: SigningAlgorithm) -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         let file_name = get_key_slot_file_name(algorithm);
         session.open_file(&file_name, OpenMode::Open).is_ok()
     }
 
     fn check_uds_certs_file_exists() -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.open_file(KM_RKP_UDS_CERT_FILENAME, OpenMode::Open).is_ok()
     }
 
     fn delete_attestation_id_file() {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.remove(KM_ATTESTATION_ID_FILENAME).expect("Couldn't delete attestation IDs file.");
     }
 
     fn check_attestation_id_file_exists() -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.open_file(KM_ATTESTATION_ID_FILENAME, OpenMode::Open).is_ok()
     }
 
