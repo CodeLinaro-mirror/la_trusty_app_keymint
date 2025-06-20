@@ -29,5 +29,6 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/app/keymint/vm/commservice/aidl \
 	trusty/user/base/lib/tipc/rust \
 	trusty/user/base/lib/trusty-log \
+	trusty/user/base/lib/trusty-std \
 
 include make/trusted_app.mk
