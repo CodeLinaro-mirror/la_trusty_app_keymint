@@ -26,8 +26,9 @@ use alloc::vec::Vec;
 use alloc::rc::Rc;
 use core::ffi::CStr;
 use log::info;
-use tipc::{service_dispatcher, wrap_service, Manager, PortCfg, TipcError};
 use rpcbinder::RpcServer;
+use tipc::{service_dispatcher, wrap_service, Manager, PortCfg, TipcError, Deserialize, Handle};
+use trusty_std::alloc::TryAllocFrom;
 
 const KEYMINT_COMMSERVICE_PORT: &str = "com.android.trusty.keymint.commservice";
 const KEYMINT_PORT: &CStr = c"com.android.trusty.keymint";
@@ -35,6 +36,20 @@ const KEYMINT_PORT: &CStr = c"com.android.trusty.keymint";
 /// Constants to indicate whether or not to include/expect more messages when splitting and then
 /// assembling the large responses sent from the TA to the HAL.
 const NEXT_MESSAGE_SIGNAL_TRUE: u8 = 0b00000001u8;
+
+const MAX_MSG_SIZE: usize = 4096;
+
+struct Response(Vec<u8>);
+
+impl Deserialize for Response {
+    type Error = TipcError;
+
+    const MAX_SERIALIZED_SIZE: usize = MAX_MSG_SIZE;
+
+    fn deserialize(bytes: &[u8], _handles: &mut [Option<Handle>]) -> Result<Self, TipcError> {
+        Ok(Response(Vec::try_alloc_from(bytes)?))
+    }
+}
 
 /// KeyMint ICommService binder.
 pub struct KeymintTrustyComm;
@@ -66,17 +81,17 @@ impl ICommService for KeymintTrustyComm {
         })?;
         let mut expect_more_msgs = true;
         let mut full_rsp = Vec::new();
-        let mut recv_buf = Vec::new();
+        let mut recv_buf = [0u8; MAX_MSG_SIZE];
         while expect_more_msgs {
-            recv_buf.clear();
-            handle.recv(&mut recv_buf).map_err(|e| {
+            recv_buf.fill(0);
+            let received: Response = handle.recv(&mut recv_buf).map_err(|e| {
                 binder::Status::new_exception_str(
                     binder::ExceptionCode::TRANSACTION_FAILED,
                     Some(format!("failed to receive the response via tipc channel: {e:?}")),
                 )
             })?;
             let current_rsp_content;
-            (expect_more_msgs, current_rsp_content) = extract_rsp(&recv_buf)?;
+            (expect_more_msgs, current_rsp_content) = extract_rsp(&received.0)?;
             full_rsp.try_reserve(current_rsp_content.len()).map_err(|_| {
                 binder::Status::new_exception_str(
                     binder::ExceptionCode::TRANSACTION_FAILED,
