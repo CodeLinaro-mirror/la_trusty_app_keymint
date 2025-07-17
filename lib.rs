@@ -41,6 +41,10 @@ pub use rpc::TrustyRpc;
 pub use secure_deletion_secret_manager::{SharedSddManager, TrustySecureDeletionSecretManager};
 pub use secure_storage_manager::{AttestationIds, CertSignInfo};
 
+use storage::Port;
+const SS_PORT: Port =
+    if cfg!(feature = "ss_use_tdp") { Port::TamperDetectPersist } else { Port::TamperProof };
+
 /// Implementation of bootloader status indication for Trusty.
 // TODO: maintain the bootloader status and update it as the bootloader informs
 // Trusty when it is done.
