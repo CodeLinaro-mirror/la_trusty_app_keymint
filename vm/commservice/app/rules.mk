@@ -26,7 +26,7 @@ MODULE_CRATE_NAME := keymint_commservice_trusted_app
 MODULE_LIBRARY_DEPS += \
 	$(call FIND_CRATE,log) \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
-	trusty/user/app/keymint/vm/commservice/aidl \
+	trusty/user/base/interface/commservice/aidl \
 	trusty/user/base/lib/tipc/rust \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \
