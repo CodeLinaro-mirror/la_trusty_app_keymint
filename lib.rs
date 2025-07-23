@@ -31,7 +31,7 @@ mod rng;
 mod rpc;
 mod secure_deletion_secret_manager;
 mod secure_storage_manager;
-#[cfg(feature = "security_vm_w_trusted_hal")]
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
 mod security_vm;
 
 pub use ipc_manager::handle_port_connections;
@@ -43,6 +43,9 @@ pub use rng::TrustyRng;
 pub use rpc::TrustyRpc;
 pub use secure_deletion_secret_manager::{SharedSddManager, TrustySecureDeletionSecretManager};
 pub use secure_storage_manager::{AttestationIds, CertSignInfo};
+
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
+pub use security_vm::VmSecureDeletionSecretManager;
 
 use storage::Port;
 const SS_PORT: Port =

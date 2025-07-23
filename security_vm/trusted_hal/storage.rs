@@ -23,14 +23,22 @@
 
 use crate::security_vm::common::{Context, KmResult};
 use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
-    CreationMode::CreationMode, FileMode::FileMode, Filesystem::Filesystem, IFile::IFile,
-    ISecureStorage::ISecureStorage, IStorageSession::IStorageSession, OpenOptions::OpenOptions,
+    Availability::Availability, CreationMode::CreationMode, FileMode::FileMode,
+    Filesystem::Filesystem, IFile::IFile, ISecureStorage::ISecureStorage,
+    IStorageSession::IStorageSession, Integrity::Integrity, OpenOptions::OpenOptions,
 };
 use android_hardware_security_see_storage::binder::Strong;
 use core::sync::atomic::{AtomicBool, Ordering};
 use kmr_common::km_err;
 use log::{debug, trace, warn};
 use service_manager::wait_for_interface;
+
+/// A tamper-proof filesystem.
+pub const TAMPER_PROOF_FS: Filesystem = Filesystem {
+    integrity: Integrity::TAMPER_PROOF_AT_REST,
+    availability: Availability::BEFORE_USERDATA,
+    persistent: true,
+};
 
 /// Options for opening a file for writing and reading, creating it if needed.
 pub const OPEN_READ_WRITE: OpenOptions = OpenOptions {

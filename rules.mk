@@ -58,9 +58,9 @@ ifeq (rust,$(TRUSTY_KEYMINT_IMPL))
      MODULE_RUSTFLAGS += --cfg 'kmr_enabled'
 endif
 
-ifeq (true,$(call TOBOOL,$(SECURITY_VM_WITH_TRUSTED_HAL)))
+ifeq (true,$(call TOBOOL,$(KEYMINT_WITH_TRUSTED_HAL)))
 MODULE_RUSTFLAGS += \
-	--cfg 'feature="security_vm_w_trusted_hal"'
+	--cfg 'feature="security_vm_km_w_trusted_hal"'
 
 MODULE_LIBRARY_DEPS += \
 	trusty/user/base/interface/secure_storage/rust \

@@ -18,4 +18,7 @@
 
 mod common;
 mod secret_file;
+mod secure_deletion_secret_manager;
 mod trusted_hal;
+
+pub use secure_deletion_secret_manager::VmSecureDeletionSecretManager;
