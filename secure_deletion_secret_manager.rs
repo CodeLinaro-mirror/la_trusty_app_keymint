@@ -15,6 +15,7 @@
  */
 
 //! Module that implements the [`SecureDeletionSecretManager`] trait.
+use crate::SS_PORT;
 use alloc::rc::Rc;
 use core::{cell::RefCell, cmp, ops::DerefMut};
 use kmr_common::{
@@ -23,7 +24,7 @@ use kmr_common::{
     km_err, Error,
 };
 use log::{debug, error, info, warn};
-use storage::{self as storage_session, OpenMode, Port, SecureFile, Session, Transaction};
+use storage::{self as storage_session, OpenMode, SecureFile, Session, Transaction};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 // Maximum number of attempts to perform a secure storage transaction to read or
@@ -79,7 +80,7 @@ const _: () =
     assert!((FACTORY_RESET_SECRET_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
 
 fn get_secure_deletion_secret_file_session(wait_on_port: bool) -> Result<Session, Error> {
-    let session = Session::new(Port::TamperProof, wait_on_port).map_err(|e| {
+    let session = Session::new(SS_PORT, wait_on_port).map_err(|e| {
         km_err!(
             SecureHwCommunicationFailed,
             "failed to connect to secure storage port for opening secure deletion file: {:?}",
@@ -671,8 +672,7 @@ mod tests {
     use test::{expect, expect_eq, expect_ne};
 
     fn secret_manager_file_exists() -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.open_file(SECURE_DELETION_SECRET_FILENAME, OpenMode::Open).is_ok()
     }
 

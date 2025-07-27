@@ -58,6 +58,10 @@ ifeq (rust,$(TRUSTY_KEYMINT_IMPL))
      MODULE_RUSTFLAGS += --cfg 'kmr_enabled'
 endif
 
+ifeq (true,$(call TOBOOL,$(SECURE_STORAGE_USE_TDP)))
+     MODULE_RUSTFLAGS += --cfg 'feature="ss_use_tdp"'
+endif
+
 MODULE_BINDGEN_ALLOW_TYPES := \
 	keybox.* \
 
