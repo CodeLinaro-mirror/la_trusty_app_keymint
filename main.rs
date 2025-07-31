@@ -108,6 +108,8 @@ fn main() {
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
         rpc: Box::new(TrustyRpc),
+        frp_secret_storage: Some(Box::new(keymint::TrustyFrpSecretStorage)),
+        frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("handle_port_connections returned an error");
