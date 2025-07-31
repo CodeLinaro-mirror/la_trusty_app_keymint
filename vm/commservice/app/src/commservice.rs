@@ -18,16 +18,15 @@
 //! which serves as the communication channel between the KeyMint VM and the
 //! host.
 
-use android_keymint_trusty_commservice::aidl::android::keymint::trusty::commservice::ICommService::{
+use alloc::{rc::Rc, vec::Vec};
+use android_trusty_commservice::aidl::android::trusty::commservice::ICommService::{
     BnCommService, ICommService,
 };
-use android_keymint_trusty_commservice::binder;
-use alloc::vec::Vec;
-use alloc::rc::Rc;
+use android_trusty_commservice::binder;
 use core::ffi::CStr;
 use log::info;
 use rpcbinder::RpcServer;
-use tipc::{service_dispatcher, wrap_service, Manager, PortCfg, TipcError, Deserialize, Handle};
+use tipc::{service_dispatcher, wrap_service, Deserialize, Handle, Manager, PortCfg, TipcError};
 use trusty_std::alloc::TryAllocFrom;
 
 const KEYMINT_COMMSERVICE_PORT: &str = "com.android.trusty.keymint.commservice";
