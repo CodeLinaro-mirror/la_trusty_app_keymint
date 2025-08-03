@@ -15,6 +15,8 @@
  */
 
 //! Module that implements the [`SecureDeletionSecretManager`] trait.
+
+use crate::consts::secure_deletion_secret::*;
 use crate::SS_PORT;
 use alloc::rc::Rc;
 use core::{cell::RefCell, cmp, ops::DerefMut};
@@ -26,58 +28,6 @@ use kmr_common::{
 use log::{debug, error, info, warn};
 use storage::{self as storage_session, OpenMode, SecureFile, Session, Transaction};
 use zeroize::{Zeroize, ZeroizeOnDrop};
-
-// Maximum number of attempts to perform a secure storage transaction to read or
-// delete a secure deletion secret.  Because the storageproxy may be restarted
-// while this code is running, it may be necessary to retry.  But because it's
-// unclear exactly what error codes may be returned when the proxy is shut down,
-// we conservatively retry all unexpected errors.  To avoid an infinite loop, we
-// set a limit on the number of retries (though hitting the limit and returning
-// an error will likely break the boot anyway).  Ideally, we should never need
-// more than one retry.  We allow three.
-const MAX_TRIES: usize = 3;
-
-// Each secret is 16 bytes.
-const SECRET_SIZE: usize = 16;
-// The factory reset secret is composed of two secrets, so 32 bytes, and it is
-// stored at offset 0. After this position (offset 32), all the secrets are
-// stored one after the other. On each secret a single bit on the first byte is
-// set to indicate that the secret is valid (mask 0x80). Any unused secret/newly
-// allocated space on the file is set to 0
-const FACTORY_RESET_SECRET_SIZE: usize = SECRET_SIZE * 2;
-const FACTORY_RESET_SECRET_POS: usize = 0;
-const FACTORY_FIRST_SECURE_DELETION_SECRET_POS: usize =
-    FACTORY_RESET_SECRET_POS + FACTORY_RESET_SECRET_SIZE;
-
-// We read secrets in blocks of 32, so 512 bytes.
-const BLOCK_SIZE: usize = SECRET_SIZE * 32;
-
-// Limit file size to 16 KiB (except for key upgrades, see
-// MAX_SECRET_FILE_SIZE_FOR_UPGRADES).
-const MAX_SECRET_FILE_SIZE: usize = BLOCK_SIZE * 32;
-
-// This is a higher file size limit, with the space above MAX_SECRET_FILE_SIZE
-// usable only for key IDs that need to be written as part of a key upgrade.
-// This is to reduce the probability that keys are degraded as a result of
-// upgrading.
-const MAX_SECRET_FILE_SIZE_FOR_UPGRADES: usize = MAX_SECRET_FILE_SIZE + 8 * BLOCK_SIZE;
-
-// We set a bit in the first byte of each slot to indicate that the slot is in
-// use. This reduces the maximum entropy of each slot to 127 bits.
-const IN_USE_FLAG: u8 = 0x80;
-
-// Name of the file to store secrets. The "_1" suffix is to allow for new file
-// formats/versions in the future.
-const SECURE_DELETION_SECRET_FILENAME: &str = "SecureDeletionSecrets_1";
-
-// TODO: Add crate static_assertions to trusty to replace these with static_assert!
-const _: () = assert!(
-    BLOCK_SIZE >= FACTORY_RESET_SECRET_SIZE,
-    "BLOCK_SIZE should be bigger than FACTORY_RESET_SECRET_SIZE"
-);
-const _: () = assert!((BLOCK_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
-const _: () =
-    assert!((FACTORY_RESET_SECRET_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
 
 fn get_secure_deletion_secret_file_session(wait_on_port: bool) -> Result<Session, Error> {
     let session = Session::new(SS_PORT, wait_on_port).map_err(|e| {
@@ -163,7 +113,7 @@ impl<'a> SecureDeletionSecretFile<'a> {
     // isn't currently in use. For this it will read the secure file in [BLOCK_SIZE] chunks and
     // move in [SECRET_SIZE] increments; checking if the IN_USE_FLAG is set on that position.
     fn find_empty_slot(&mut self, is_upgrade: bool) -> Result<Option<usize>, Error> {
-        let end = SecureDeletionSecretFile::get_max_file_size(is_upgrade);
+        let end = max_secret_file_size(is_upgrade);
         let file_size = self.get_file_size()?;
         let end = cmp::min(end, file_size);
         let mut block_buffer = [0; BLOCK_SIZE];
@@ -220,13 +170,6 @@ impl<'a> SecureDeletionSecretFile<'a> {
                 e
             )
         })
-    }
-
-    fn get_max_file_size(is_upgrade: bool) -> usize {
-        match is_upgrade {
-            true => MAX_SECRET_FILE_SIZE_FOR_UPGRADES,
-            false => MAX_SECRET_FILE_SIZE,
-        }
     }
 
     fn resize(&mut self, new_size: usize) -> Result<(), Error> {
@@ -499,7 +442,7 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
             Some(slot_number) => slot_number,
             None => {
                 // No empty slot found, try to increase file size
-                let max_file_size = SecureDeletionSecretFile::get_max_file_size(is_upgrade);
+                let max_file_size = max_secret_file_size(is_upgrade);
                 if original_file_size >= max_file_size {
                     error!(
                         "Didn't find a slot and can't grow the file larger than {}",
