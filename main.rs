@@ -83,7 +83,7 @@ fn main() {
     #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
     let sdd_mgr = keymint::TrustySecureDeletionSecretManager::new();
     #[cfg(feature = "security_vm_km_w_trusted_hal")]
-    let sdd_mgr = keymint::VmSecureDeletionSecretManager::default();
+    let sdd_mgr = keymint::security_vm::VmSecureDeletionSecretManager::default();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
     let legacy_sdd_mgr = shared_sdd_mgr.clone();
     let legacy_key = keymint::TrustyLegacyKeyBlobHandler {
@@ -93,6 +93,12 @@ fn main() {
         keys: Box::new(TrustyKeys),
     };
     let dev = kmr_ta::device::Implementation {
+        #[cfg(feature = "security_vm_km_w_trusted_hal")]
+        keys: Box::new(
+            keymint::security_vm::VmRetrieveKeyMaterial::new()
+                .expect("failed to create VmRetrieveKeyMaterial"),
+        ),
+        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         keys: Box::new(TrustyKeys),
         sign_info: Some(Box::new(CertSignInfo)),
         #[cfg(feature = "vm_nonsecure")]

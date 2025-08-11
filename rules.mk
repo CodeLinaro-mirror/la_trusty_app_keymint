@@ -63,8 +63,11 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="security_vm_km_w_trusted_hal"'
 
 MODULE_LIBRARY_DEPS += \
+	trusty/user/app/sample/hwcryptohal/aidl/rust  \
 	trusty/user/base/interface/secure_storage/rust \
 	trusty/user/base/lib/service_manager/client \
+	$(call FIND_CRATE,ciborium) \
+	$(call FIND_CRATE,serde) \
 
 endif
 

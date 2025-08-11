@@ -16,12 +16,9 @@
 
 //! Provides common utility functions for error handling and type conversion.
 
-use android_hardware_security_see_storage::binder::{self, ExceptionCode};
-use core::array::TryFromSliceError;
 use core::debug_assert;
 use core::fmt::{Debug, Display};
-use kmr_common::{km_err, km_verr, Error, ErrorKind};
-use kmr_wire::keymint::ErrorCode;
+use kmr_common::{km_err, Error};
 use log::warn;
 
 /// A convenient type alias for `Result<T, kmr_common::Error>`.
@@ -47,71 +44,17 @@ pub(super) trait Context<T> {
     }
 }
 
-/// Implementation to convert `TryFromSliceError` errors.
-impl<T> Context<T> for Result<T, TryFromSliceError> {
-    fn with_context<C, F>(self, context: F) -> KmResult<T>
-    where
-        C: Display,
-        F: FnOnce() -> C,
-    {
-        self.map_err(|e| {
-            km_err!(InvalidArgument, "{}: failed to convert slice to array: {}", context(), e)
-        })
-    }
-}
-
-/// Implementation to convert `binder::Status` errors.
-impl<T> Context<T> for Result<T, binder::Status> {
-    fn with_context<C, F>(self, context: F) -> KmResult<T>
-    where
-        C: Display,
-        F: FnOnce() -> C,
-    {
-        self.map_err(|e| {
-            let error_code = match e.exception_code() {
-                ExceptionCode::ILLEGAL_ARGUMENT => ErrorCode::InvalidArgument,
-                _ => ErrorCode::SecureHwCommunicationFailed,
-            };
-            km_verr!(error_code, "{}: {:?}", context(), e)
-        })
-    }
-}
-
-/// Implementation to convert `binder::StatusCode` errors.
-impl<T> Context<T> for Result<T, binder::StatusCode> {
+// Generic implementation for any Result whose error type implements `Debug`.
+impl<T, E> Context<T> for Result<T, E>
+where
+    E: Debug,
+{
     fn with_context<C, F>(self, context: F) -> KmResult<T>
     where
         C: Display,
         F: FnOnce() -> C,
     {
         self.map_err(|e| km_err!(SecureHwCommunicationFailed, "{}: {:?}", context(), e))
-    }
-}
-
-/// Implementation to add more context to an existing `kmr_common::Error` if possible.
-///
-/// Note: Context can only be prepended to error variants that already contain a
-/// message string, such as `Error::Hal` and `Error::Rpc`. For other variants,
-/// this is a no-op.
-impl<T> Context<T> for KmResult<T> {
-    fn with_context<C, F>(self, context: F) -> KmResult<T>
-    where
-        C: Display,
-        F: FnOnce() -> C,
-    {
-        self.map_err(|e| {
-            let kind = match e.kind() {
-                // Only variants with a `String` can be easily updated.
-                ErrorKind::Hal(code, s) => ErrorKind::Hal(*code, format!("{}: {}", context(), s)),
-                ErrorKind::Rpc(code, s) => ErrorKind::Rpc(*code, format!("{}: {}", context(), s)),
-                // Other variants do not store a message, so context cannot be added.
-                _ => return e,
-            };
-            match e.location() {
-                Some(l) => Error::new_at(l, kind),
-                None => Error::from(kind),
-            }
-        })
     }
 }
 

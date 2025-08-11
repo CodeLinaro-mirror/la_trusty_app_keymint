@@ -79,3 +79,9 @@ pub mod secure_deletion_secret {
         }
     }
 }
+
+/// Constants related to `RetrieveKeyMaterial` implementation.
+pub mod keys {
+    /// Size of a key wrapping key in bytes.
+    pub(crate) const TRUSTY_KM_WRAPPING_KEY_SIZE: usize = 16;
+}
