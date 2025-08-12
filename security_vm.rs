@@ -17,4 +17,5 @@
 //! Regroups operations executing only in KeyMint Security VM.
 
 mod common;
+mod secret_file;
 mod trusted_hal;
