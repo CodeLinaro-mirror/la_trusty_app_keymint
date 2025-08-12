@@ -31,6 +31,8 @@ mod rng;
 mod rpc;
 mod secure_deletion_secret_manager;
 mod secure_storage_manager;
+#[cfg(feature = "security_vm_w_trusted_hal")]
+mod security_vm;
 
 pub use ipc_manager::handle_port_connections;
 pub use key_wrapper::{TrustyAes, TrustyStorageKeyWrapper};
