@@ -18,7 +18,6 @@
 
 use keymint::{
     CertSignInfo, SharedSddManager, TrustyKeys, TrustyMonotonicClock, TrustyRng, TrustyRpc,
-    TrustySecureDeletionSecretManager,
 };
 
 #[cfg(feature = "with_hwwsk_support")]
@@ -81,7 +80,10 @@ fn main() {
         hkdf: Box::new(BoringHmac),
         sha256: Box::new(BoringSha256),
     };
-    let sdd_mgr = TrustySecureDeletionSecretManager::new();
+    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+    let sdd_mgr = keymint::TrustySecureDeletionSecretManager::new();
+    #[cfg(feature = "security_vm_km_w_trusted_hal")]
+    let sdd_mgr = keymint::VmSecureDeletionSecretManager::default();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
     let legacy_sdd_mgr = shared_sdd_mgr.clone();
     let legacy_key = keymint::TrustyLegacyKeyBlobHandler {
