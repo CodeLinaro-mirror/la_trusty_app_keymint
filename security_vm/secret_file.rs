@@ -19,7 +19,7 @@
 //! This module provides `SecretFile`, a high-level wrapper around `trusted_hal::storage::File`
 //! that understands the layout of the secure deletion secret file.
 
-use super::common::{Context, KmResult};
+use super::common::KmResult;
 use super::trusted_hal::storage::{self, SecureStorage};
 use crate::consts::secure_deletion_secret::{
     max_secret_file_size, BLOCK_SIZE, FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE,
@@ -57,7 +57,12 @@ impl<'a> SecretFile<'a> {
     pub(crate) fn open_write(session: &'a storage::Session) -> KmResult<Self> {
         session
             .open_file(SECURE_DELETION_SECRET_FILENAME, &storage::OPEN_READ_WRITE)
-            .context("open or create secret file for read and write")
+            .map_err(|e| {
+                km_err!(
+                    SecureHwCommunicationFailed,
+                    "failed to open or create secret file for read and write: {e:?}"
+                )
+            })
             .map(Self)
     }
 
@@ -65,7 +70,9 @@ impl<'a> SecretFile<'a> {
     pub(crate) fn open_read(session: &'a storage::Session) -> KmResult<Self> {
         session
             .open_file(SECURE_DELETION_SECRET_FILENAME, &storage::OPEN_READ_ONLY)
-            .context("open secret file for read")
+            .map_err(|e| {
+                km_err!(SecureHwCommunicationFailed, "failed to open secret file for read: {e:?}")
+            })
             .map(Self)
     }
 
@@ -74,26 +81,30 @@ impl<'a> SecretFile<'a> {
     }
 
     pub(crate) fn read_factory_reset_secret(&self) -> KmResult<FactoryResetSecret> {
-        let data = self
-            .0
-            .read_at(FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE)
-            .context("read factory reset secret")?;
-        let arr = <[u8; FACTORY_RESET_SECRET_SIZE]>::try_from(data.as_slice())
-            .context("incorrect factory reset secret size")?;
+        let data =
+            self.0.read_at(FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE).map_err(|e| {
+                km_err!(SecureHwCommunicationFailed, "failed to read factory reset secret: {e:?}")
+            })?;
+        let arr = <[u8; FACTORY_RESET_SECRET_SIZE]>::try_from(data.as_slice()).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "incorrect factory reset secret size: {e:?}")
+        })?;
         Ok(arr.into())
     }
 
     pub(crate) fn write_factory_reset_secret(&self, secret: &FactoryResetSecret) -> KmResult<()> {
-        self.0
-            .write_all_at(FACTORY_RESET_SECRET_POS, secret.as_ref())
-            .context("write factory reset secret")
+        self.0.write_all_at(FACTORY_RESET_SECRET_POS, secret.as_ref()).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "failed ti write factory reset secret: {e:?}")
+        })
     }
 
     pub(crate) fn read_secret(&self, slot: SecureDeletionSlot) -> KmResult<SecureDeletionSecret> {
         let pos = to_secret_pos(slot)?;
-        let data = self.0.read_at(pos, SECRET_SIZE).context("read secret")?;
-        let arr =
-            <[u8; SECRET_SIZE]>::try_from(data.as_slice()).context("incorrect secret size")?;
+        let data = self
+            .0
+            .read_at(pos, SECRET_SIZE)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "failed to read secret: {e:?}"))?;
+        let arr = <[u8; SECRET_SIZE]>::try_from(data.as_slice())
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "incorrect secret size: {e:?}"))?;
         Ok(arr.into())
     }
 
@@ -103,7 +114,9 @@ impl<'a> SecretFile<'a> {
         secret: &SecureDeletionSecret,
     ) -> KmResult<()> {
         let pos = to_secret_pos(slot)?;
-        self.0.write_all_at(pos, secret.as_slice()).context("write secret to file")
+        self.0.write_all_at(pos, secret.as_slice()).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "failed to write secret to file: {e:?}")
+        })
     }
 
     /// Finds an empty secret slot or creates one by extending the file.
