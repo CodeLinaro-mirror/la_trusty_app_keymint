@@ -51,6 +51,12 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="vm_nonsecure"'
 endif
 
+ifeq (true,$(call TOBOOL,$(KEYMINT_WITH_TRUSTED_HAL)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="security_vm_km_w_trusted_hal"' \
+
+endif
+
 MODULE_RUST_USE_CLIPPY := true
 
 include make/trusted_app.mk
