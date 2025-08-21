@@ -28,7 +28,7 @@ use log::warn;
 pub(crate) type KmResult<T> = Result<T, Error>;
 
 /// A helper trait to add contextual information to an error, reducing boilerplate.
-pub(crate) trait Context<T> {
+pub(super) trait Context<T> {
     /// Prepends context to a `Result`'s error, converting the error type if necessary.
     ///
     /// The context is evaluated lazily.

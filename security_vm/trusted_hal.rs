@@ -16,4 +16,6 @@
 
 //! Regroups Trusted HAL structs exposed to KeyMint Security VM.
 
+// TODO(b/438121485): Factor out trusted hal wrapper of keymint into a
+// reusable rust crate
 pub(crate) mod storage;
