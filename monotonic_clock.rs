@@ -29,7 +29,7 @@ impl MonotonicClock for TrustyMonotonicClock {
         let secure_time_ns = if rc < 0 {
             // Couldn't get time; original behavior is to return here `u64::MAX` scaled to ms and
             // log an error
-            error!("Error calling trusty_gettime: {:#x}", rc);
+            error!("Error calling trusty_gettime: {rc:#x}");
             ((u64::MAX / 1000) / 1000) as i64
         } else {
             (secure_time_ns / 1000) / 1000

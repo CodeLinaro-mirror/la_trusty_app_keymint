@@ -62,7 +62,7 @@ fn get_key_slot_file_name(algorithm: SigningAlgorithm) -> String {
         SigningAlgorithm::Ec => "ec",
         SigningAlgorithm::Rsa => "rsa",
     };
-    format!("{}.{}", KM_ATTESTATION_KEY_CERT_PREFIX, suffix)
+    format!("{KM_ATTESTATION_KEY_CERT_PREFIX}.{suffix}")
 }
 
 // `session` and `secure_file` are of type `Option` because close() takes self by value, so this was
@@ -280,8 +280,7 @@ pub(crate) fn maybe_delete_uds_cert_chain() -> Result<(), Error> {
     if cert_chain_len != 0 {
         return Err(km_err!(
             UnknownError,
-            "couldn't delete all certificates, found {}",
-            cert_chain_len
+            "couldn't delete all certificates, found {cert_chain_len}"
         ));
     }
     Ok(())
@@ -300,11 +299,10 @@ pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Resul
     let attestation_key_data = read_attestation_key_content(algorithm)?;
     let cert_chain_len = attestation_key_data.get_certs().len();
     if cert_chain_len != 0 {
-        error!("Couldn't delete all certificates, found {}", cert_chain_len);
+        error!("Couldn't delete all certificates, found {cert_chain_len}");
         return Err(km_err!(
             UnknownError,
-            "couldn't delete all certificates, found {}",
-            cert_chain_len
+            "couldn't delete all certificates, found {cert_chain_len}"
         ));
     }
     Ok(())
@@ -498,7 +496,7 @@ fn import_ec_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
     match crypto::ec::import_sec1_private_key(key_buffer) {
         Ok(key_material) => Ok(key_material),
         Err(e) => {
-            info!("couldn't parse as sec1 ECPrivateKey, will try as PKCS#8. Error {:?}", e);
+            info!("couldn't parse as sec1 ECPrivateKey, will try as PKCS#8. Error {e:?}");
             crypto::ec::import_pkcs8_key(key_buffer)
         }
     }
@@ -510,7 +508,7 @@ fn import_rsa_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
     match crypto::rsa::import_pkcs1_key(key_buffer) {
         Ok((key_material, _, _)) => Ok(key_material),
         Err(e) => {
-            info!("couldn't parse PKCS#1 RSA key, will try as PKCS#8. Error {:?}", e);
+            info!("couldn't parse PKCS#1 RSA key, will try as PKCS#8. Error {e:?}");
             let (key_material, _, _) = crypto::rsa::import_pkcs8_key(key_buffer)?;
             Ok(key_material)
         }
@@ -574,7 +572,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
         let result = read_attestation_key(key_type);
         #[cfg(feature = "soft_attestation_fallback")]
         if let Err(e) = result {
-            info!("failed to read attestation key ({:?}), fall back to test key", e);
+            info!("failed to read attestation key ({e:?}), fall back to test key");
             let fake = software::CertSignInfo::new();
             return fake.signing_key(key_type);
         }
@@ -585,7 +583,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
         let result = get_cert_chain(key_type);
         #[cfg(feature = "soft_attestation_fallback")]
         if let Err(e) = result {
-            info!("failed to read attestation chain ({:?}), fall back to test chain", e);
+            info!("failed to read attestation chain ({e:?}), fall back to test chain");
             let fake = software::CertSignInfo::new();
             return fake.cert_chain(key_type);
         }
