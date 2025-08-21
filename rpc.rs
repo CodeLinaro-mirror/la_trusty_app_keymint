@@ -73,7 +73,7 @@ impl RetrieveRpcArtifacts for TrustyRpc {
                 )]))
             }
             Err(err) => {
-                log::warn!("Failed to read UDS certificates: {:?}", err);
+                log::warn!("Failed to read UDS certificates: {err:?}");
                 serialize_cbor(&Value::Map(Vec::new()))
             }
         }?;
