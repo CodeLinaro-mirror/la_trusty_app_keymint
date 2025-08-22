@@ -16,13 +16,14 @@
 
 //! Implementation of `SecureDeletionSecretManager` trait for the KeyMint Security VM.
 
-use super::common::{retry_definite, retry_indefinite, Context, KmResult};
+use super::common::{retry_definite, retry_indefinite, KmResult};
 use super::secret_file::{self, FactoryResetSecret, SecretFile, SecureDeletionSecret};
 use super::trusted_hal::storage::{SecureStorage, TAMPER_PROOF_FS};
 use core::cell::RefCell;
 use kmr_common::{
     crypto,
     keyblob::{SecureDeletionData, SecureDeletionSecretManager, SecureDeletionSlot, SlotPurpose},
+    km_err,
 };
 use log::{debug, error, info};
 
@@ -83,7 +84,9 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
             let session = SecureStorage::connect()?.start_session(&TAMPER_PROOF_FS)?;
             let file = SecretFile::open_write(&session)?;
             let frs = Self::get_or_create_frs_in_session(rng, &file)?;
-            session.commit_if_dirty().context("commit new FRS")?;
+            session.commit_if_dirty().map_err(|e| {
+                km_err!(SecureHwCommunicationFailed, "failed to commit new FRS: {e:?}")
+            })?;
             info!("Successfully created new FRS and committed to storage.");
             Ok(frs)
         })?;
@@ -126,8 +129,9 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
 
         // 3. Commit the transaction. If it fails, invalidate the FRS cache to prevent a
         //    stale state where the cache holds an FRS that was never persisted.
-        session.commit().context("commit new secret").inspect_err(|_e| {
+        session.commit().map_err(|e| {
             self.factory_reset_secret.borrow_mut().take();
+            km_err!(SecureHwCommunicationFailed, "failed to commit new secret: {e:?}")
         })?;
         info!("Successfully wrote new deletion secret to {slot:?}");
 
@@ -151,7 +155,12 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
             },
             "get both secrets for slot",
         )
-        .with_context(|| format!("{MAX_ATTEMPTS} attempts to read secrets for {slot:?}"))
+        .map_err(|e| {
+            km_err!(
+                SecureHwCommunicationFailed,
+                "{MAX_ATTEMPTS} attempts to read secrets for {slot:?}: {e:?}"
+            )
+        })
     }
 
     fn delete_secret(&mut self, slot: SecureDeletionSlot) -> KmResult<()> {
