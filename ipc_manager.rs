@@ -132,7 +132,7 @@ impl Service for KMService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        debug!("Accepted connection from uuid {:?}.", peer);
+        debug!("Accepted connection from uuid {peer:?}.");
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
 
@@ -145,11 +145,11 @@ impl Service for KMService {
         debug!("Received a message.");
         let resp_vec = self.handle_message(&msg.0).map_err(|e| match e {
             Error::Hal(_, err_msg) => {
-                error!("Error: {} in handling the message.", err_msg);
+                error!("Error: {err_msg} in handling the message.");
                 TipcError::InvalidData
             }
             Error::Alloc(err_msg) => {
-                error!("Error: {} in handling the message.", err_msg);
+                error!("Error: {err_msg} in handling the message.");
                 TipcError::AllocError
             }
             _ => TipcError::UnknownError,
@@ -248,7 +248,7 @@ impl KMLegacyService {
                     boot_patchlevel: *boot_patchlevel,
                 };
                 if let Err(e) = self.km_ta.borrow_mut().set_boot_info(boot_info) {
-                    error!("failed to set boot info: {:?}", e);
+                    error!("failed to set boot info: {e:?}");
                 }
             }
             _ => info!("not all boot information available yet"),
@@ -407,7 +407,7 @@ impl Service for KMLegacyService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        debug!("Accepted connection from uuid {:?}.", peer);
+        debug!("Accepted connection from uuid {peer:?}.");
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
 
@@ -419,25 +419,25 @@ impl Service for KMLegacyService {
     ) -> tipc::Result<MessageResult> {
         debug!("Received legacy message.");
         let req_msg = legacy::deserialize_trusty_req(&msg.0).map_err(|e| {
-            error!("Received error when parsing legacy message: {:?}", e);
+            error!("Received error when parsing legacy message: {e:?}");
             TipcError::InvalidData
         })?;
         let op = req_msg.code();
 
         let resp = match self.handle_message(req_msg) {
             Ok(resp_msg) => legacy::serialize_trusty_rsp(resp_msg).map_err(|e| {
-                error!("failed to serialize legacy response message: {:?}", e);
+                error!("failed to serialize legacy response message: {e:?}");
                 TipcError::InvalidData
             })?,
             Err(Error::Hal(rc, msg)) => {
-                error!("operation {:?} failed: {:?} {}", op, rc, msg);
+                error!("operation {op:?} failed: {rc:?} {msg}");
                 legacy::serialize_trusty_error_rsp(op, rc).map_err(|e| {
-                    error!("failed to serialize legacy error {:?} response message: {:?}", rc, e);
+                    error!("failed to serialize legacy error {rc:?} response message: {e:?}");
                     TipcError::InvalidData
                 })?
             }
             Err(e) => {
-                error!("error handling legacy message: {:?}", e);
+                error!("error handling legacy message: {e:?}");
                 return Err(TipcError::UnknownError);
             }
         };
@@ -510,7 +510,7 @@ impl Service for KMSecureService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        debug!("Accepted connection from uuid {:?}.", peer);
+        debug!("Accepted connection from uuid {peer:?}.");
         Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
     }
 
@@ -523,7 +523,7 @@ impl Service for KMSecureService {
         debug!("Received secure message.");
 
         let req_msg = legacy::deserialize_trusty_secure_req(&msg.0).map_err(|e| {
-            error!("Received error when parsing message: {:?}", e);
+            error!("Received error when parsing message: {e:?}");
             TipcError::InvalidData
         })?;
         let op = req_msg.code();
@@ -536,21 +536,20 @@ impl Service for KMSecureService {
 
         let resp = match self.handle_message(req_msg) {
             Ok(resp_msg) => legacy::serialize_trusty_secure_rsp(resp_msg).map_err(|e| {
-                error!("failed to serialize legacy response secure message: {:?}", e);
+                error!("failed to serialize legacy response secure message: {e:?}");
                 TipcError::InvalidData
             })?,
             Err(Error::Hal(rc, msg)) => {
-                error!("operation {:?} failed: {:?} {}", op, rc, msg);
+                error!("operation {op:?} failed: {rc:?} {msg}");
                 legacy::serialize_trusty_secure_error_rsp(op, rc).map_err(|e| {
                     error!(
-                        "failed to serialize legacy error {:?} response secure message: {:?}",
-                        rc, e
+                        "failed to serialize legacy error {rc:?} response secure message: {e:?}"
                     );
                     TipcError::InvalidData
                 })?
             }
             Err(e) => {
-                error!("error handling secure legacy message: {:?}", e);
+                error!("error handling secure legacy message: {e:?}");
                 return Err(TipcError::UnknownError);
             }
         };
