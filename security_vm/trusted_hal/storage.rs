@@ -67,7 +67,7 @@ impl SecureStorage {
     pub fn connect() -> KmResult<Self> {
         trace!("Connecting to secure storage service...");
         let inner = wait_for_interface::<dyn ISecureStorage>(SECURE_STORAGE_SERVICE_NAME)
-            .with_context(|| format!("connect to interface {}", SECURE_STORAGE_SERVICE_NAME))?;
+            .with_context(|| format!("connect to interface {SECURE_STORAGE_SERVICE_NAME}"))?;
         debug!("Successfully connected to secure storage service.");
         Ok(Self { inner })
     }
@@ -101,7 +101,7 @@ impl Session {
     /// cannot outlive the transaction it belongs to.
     pub fn open_file<'a>(&'a self, path: &str, options: &OpenOptions) -> KmResult<File<'a>> {
         let file =
-            self.inner.openFile(path, options).with_context(|| format!("open file '{}'", path))?;
+            self.inner.openFile(path, options).with_context(|| format!("open file '{path}'"))?;
         Ok(File { inner: file, session: self })
     }
 
@@ -110,7 +110,7 @@ impl Session {
     /// The deletion is staged and will only be persisted when the session is committed.
     pub fn delete_file(&self, path: &str) -> KmResult<()> {
         self.is_dirty.store(true, Ordering::Relaxed);
-        self.inner.deleteFile(path).with_context(|| format!("delete file '{}'", path))
+        self.inner.deleteFile(path).with_context(|| format!("delete file '{path}'"))
     }
 
     /// Commits all pending changes in the session unconditionally.
