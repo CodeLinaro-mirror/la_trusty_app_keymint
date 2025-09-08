@@ -16,7 +16,7 @@
 //! Trusty handler for IPC connections. It handles both secure and non-secure world ports.
 use crate::secure_storage_manager;
 use alloc::{rc::Rc, vec::Vec};
-use core::{cell::RefCell, mem};
+use core::{cell::RefCell, fmt, mem};
 use keymint_access_policy::{
     keymint_check_secure_target_access_policy_provisioning, KEYMINT_ACCESSIBLE_UUIDS,
 };
@@ -31,7 +31,7 @@ use kmr_common::{
         SetWrappedAttestationKeyResponse, TrustyMessageId, TrustyPerformOpReq, TrustyPerformOpRsp,
         TrustyPerformSecureOpReq, TrustyPerformSecureOpRsp,
     },
-    Error,
+    Error, ErrorKind, ErrorLocation,
 };
 use kmr_ta::{self, device::SigningAlgorithm, split_rsp, HardwareInfo, KeyMintTa, RpcInfo};
 use kmr_wire::keymint::{Algorithm, BootInfo};
@@ -103,6 +103,13 @@ fn keymaster_algorithm_to_signing_algorithm(
     }
 }
 
+fn log_error(msg: fmt::Arguments, location: Option<ErrorLocation>) {
+    match location {
+        Some(l) => error!("Error: {msg} ({}:{})", l.file, l.line),
+        None => error!("Error: {msg}"),
+    };
+}
+
 /// TIPC service implementation for communication with the HAL service in Android.
 struct KMService {
     km_ta: Rc<RefCell<KeyMintTa>>,
@@ -143,13 +150,13 @@ impl Service for KMService {
         msg: Self::Message,
     ) -> tipc::Result<MessageResult> {
         debug!("Received a message.");
-        let resp_vec = self.handle_message(&msg.0).map_err(|e| match e {
-            Error::Hal(_, err_msg) => {
-                error!("Error: {err_msg} in handling the message.");
+        let resp_vec = self.handle_message(&msg.0).map_err(|e| match e.kind() {
+            ErrorKind::Hal(_, msg) => {
+                log_error(format_args!("{msg} in handling the message"), e.location());
                 TipcError::InvalidData
             }
-            Error::Alloc(err_msg) => {
-                error!("Error: {err_msg} in handling the message.");
+            ErrorKind::Alloc(msg) => {
+                log_error(format_args!("{msg} in handling the message"), e.location());
                 TipcError::AllocError
             }
             _ => TipcError::UnknownError,
@@ -429,17 +436,19 @@ impl Service for KMLegacyService {
                 error!("failed to serialize legacy response message: {e:?}");
                 TipcError::InvalidData
             })?,
-            Err(Error::Hal(rc, msg)) => {
-                error!("operation {op:?} failed: {rc:?} {msg}");
-                legacy::serialize_trusty_error_rsp(op, rc).map_err(|e| {
-                    error!("failed to serialize legacy error {rc:?} response message: {e:?}");
-                    TipcError::InvalidData
-                })?
-            }
-            Err(e) => {
-                error!("error handling legacy message: {e:?}");
-                return Err(TipcError::UnknownError);
-            }
+            Err(e) => match e.kind() {
+                ErrorKind::Hal(rc, msg) => {
+                    log_error(format_args!("operation {op:?} failed {rc:?} {msg}"), e.location());
+                    legacy::serialize_trusty_error_rsp(op, *rc).map_err(|e| {
+                        error!("failed to serialize legacy error {rc:?} response message: {e:?}");
+                        TipcError::InvalidData
+                    })?
+                }
+                _ => {
+                    error!("error handling legacy message: {e:?}");
+                    return Err(TipcError::UnknownError);
+                }
+            },
         };
         handle.send(&KMMessage(resp))?;
         Ok(MessageResult::MaintainConnection)
@@ -539,19 +548,19 @@ impl Service for KMSecureService {
                 error!("failed to serialize legacy response secure message: {e:?}");
                 TipcError::InvalidData
             })?,
-            Err(Error::Hal(rc, msg)) => {
-                error!("operation {op:?} failed: {rc:?} {msg}");
-                legacy::serialize_trusty_secure_error_rsp(op, rc).map_err(|e| {
-                    error!(
-                        "failed to serialize legacy error {rc:?} response secure message: {e:?}"
-                    );
-                    TipcError::InvalidData
-                })?
-            }
-            Err(e) => {
-                error!("error handling secure legacy message: {e:?}");
-                return Err(TipcError::UnknownError);
-            }
+            Err(e) => match e.kind() {
+                ErrorKind::Hal(rc, msg) => {
+                    log_error(format_args!("operation {op:?} failed {rc:?} {msg}"), e.location());
+                    legacy::serialize_trusty_secure_error_rsp(op, *rc).map_err(|e| {
+                        error!("failed to serialize legacy error {rc:?} response secure message: {e:?}");
+                        TipcError::InvalidData
+                    })?
+                }
+                _ => {
+                    error!("error handling secure legacy message: {e:?}");
+                    return Err(TipcError::UnknownError);
+                }
+            },
         };
         handle.send(&KMMessage(resp))?;
         Ok(MessageResult::MaintainConnection)

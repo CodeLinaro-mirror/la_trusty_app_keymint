@@ -20,7 +20,7 @@ use android_hardware_security_see_storage::binder::{self, ExceptionCode};
 use core::array::TryFromSliceError;
 use core::debug_assert;
 use core::fmt::{Debug, Display};
-use kmr_common::{km_err, km_verr, Error};
+use kmr_common::{km_err, km_verr, Error, ErrorKind};
 use kmr_wire::keymint::ErrorCode;
 use log::warn;
 
@@ -99,12 +99,18 @@ impl<T> Context<T> for KmResult<T> {
         C: Display,
         F: FnOnce() -> C,
     {
-        self.map_err(|e| match e {
-            // Only variants with a `String` can be easily updated.
-            Error::Hal(error_code, s) => Error::Hal(error_code, format!("{}: {}", context(), s)),
-            Error::Rpc(error_code, s) => Error::Rpc(error_code, format!("{}: {}", context(), s)),
-            // Other variants do not store a message, so context cannot be added.
-            other => other,
+        self.map_err(|e| {
+            let kind = match e.kind() {
+                // Only variants with a `String` can be easily updated.
+                ErrorKind::Hal(code, s) => ErrorKind::Hal(*code, format!("{}: {}", context(), s)),
+                ErrorKind::Rpc(code, s) => ErrorKind::Rpc(*code, format!("{}: {}", context(), s)),
+                // Other variants do not store a message, so context cannot be added.
+                _ => return e,
+            };
+            match e.location() {
+                Some(l) => Error::new_at(l, kind),
+                None => Error::from(kind),
+            }
         })
     }
 }
