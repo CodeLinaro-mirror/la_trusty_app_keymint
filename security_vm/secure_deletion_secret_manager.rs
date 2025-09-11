@@ -169,7 +169,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
         //       implementation and ensure eventual consistency.
         retry_indefinite(|| secret_file::delete_secret(slot, &TAMPER_PROOF_FS), "delete secret")
             .inspect_err(|e| {
-                error!("Failed to delete secret at {:?} with indefinite retries: {:?}", slot, e);
+                error!("Failed to delete secret at {slot:?} with indefinite retries: {e:?}");
             })?;
         info!("Successfully deleted secret at {slot:?}");
         Ok(())
@@ -182,7 +182,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
         //       implementation and ensure eventual consistency.
         if let Err(e) = retry_indefinite(|| secret_file::delete_all(&TAMPER_PROOF_FS), "delete all")
         {
-            error!("Failed to delete all secrets with indefinite retries: {:?}", e);
+            error!("Failed to delete all secrets with indefinite retries: {e:?}");
         } else {
             info!("Successfully deleted all secrets.");
         }
