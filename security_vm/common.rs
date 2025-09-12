@@ -127,8 +127,7 @@ where
 {
     debug_assert!(
         total_attempts > 0,
-        "retry_definite must be called with at least one attempt: {}",
-        total_attempts
+        "retry_definite must be called with at least one attempt: {total_attempts}"
     );
     for i in 1..total_attempts {
         match operation() {

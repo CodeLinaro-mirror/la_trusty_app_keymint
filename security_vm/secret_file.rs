@@ -148,8 +148,7 @@ impl<'a> SecretFile<'a> {
             ));
         }
         debug!(
-            "No empty slots found; resizing secrets file from {} to {}",
-            current_file_size, new_size
+            "No empty slots found; resizing secrets file from {current_file_size} to {new_size}"
         );
         self.0.set_size(new_size)?;
 
