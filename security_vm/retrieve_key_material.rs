@@ -100,6 +100,15 @@ impl RetrieveKeyMaterial for VmRetrieveKeyMaterial {
         self.current_dice_policy_context()
     }
 
+    /// Checks if a KEK context is outdated.
+    ///
+    /// Returns `true` if the DICE policy embedded in the `kek_context` is older
+    /// than the current policy. See b/445380117 for more context.
+    fn kek_context_is_outdated(&self, kek_context: &[u8]) -> KmResult<bool> {
+        let key_result = self.derive_dice_policy_bound_key(kek_context)?;
+        Ok(!key_result.dicePolicyWasCurrent)
+    }
+
     fn kak(&self) -> KmResult<crypto::OpaqueOr<crypto::aes::Key>> {
         Err(km_err!(
             Unimplemented,
