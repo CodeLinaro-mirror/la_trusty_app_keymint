@@ -140,7 +140,7 @@ impl Service for KMService {
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
         debug!("Accepted connection from uuid {peer:?}.");
-        Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
+        Ok(ConnectResult::Accept(Context { uuid: *peer }))
     }
 
     fn on_message(
@@ -415,7 +415,7 @@ impl Service for KMLegacyService {
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
         debug!("Accepted connection from uuid {peer:?}.");
-        Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
+        Ok(ConnectResult::Accept(Context { uuid: *peer }))
     }
 
     fn on_message(
@@ -520,7 +520,7 @@ impl Service for KMSecureService {
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
         debug!("Accepted connection from uuid {peer:?}.");
-        Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
+        Ok(ConnectResult::Accept(Context { uuid: *peer }))
     }
 
     fn on_message(

@@ -23,6 +23,7 @@ mod ipc_manager;
 mod key_wrapper;
 mod keybox;
 // Trusty should not lint generated code
+mod frp;
 #[allow(warnings)]
 mod keymaster_attributes;
 mod keys;
@@ -34,6 +35,7 @@ mod secure_storage_manager;
 #[cfg(feature = "security_vm_km_w_trusted_hal")]
 mod security_vm;
 
+pub use frp::{TrustyFrpDataStorage, TrustyFrpSecretStorage};
 pub use ipc_manager::handle_port_connections;
 pub use key_wrapper::{TrustyAes, TrustyStorageKeyWrapper};
 pub use keys::legacy::TrustyLegacyKeyBlobHandler;
