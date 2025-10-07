@@ -433,7 +433,7 @@ pub fn hex_decode(hex: &str) -> Result<Vec<u8>, String> {
             'd' | 'D' => 0xd,
             'e' | 'E' => 0xe,
             'f' | 'F' => 0xf,
-            _ => return Err(format!("char {} '{}' not a hex digit", idx, c)),
+            _ => return Err(format!("char {idx} '{c}' not a hex digit")),
         };
         if idx % 2 == 0 {
             pending = nibble << 4;

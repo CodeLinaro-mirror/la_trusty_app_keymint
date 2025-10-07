@@ -15,6 +15,9 @@
  */
 
 //! Module that implements the [`SecureDeletionSecretManager`] trait.
+
+use crate::consts::secure_deletion_secret::*;
+use crate::SS_PORT;
 use alloc::rc::Rc;
 use core::{cell::RefCell, cmp, ops::DerefMut};
 use kmr_common::{
@@ -23,63 +26,11 @@ use kmr_common::{
     km_err, Error,
 };
 use log::{debug, error, info, warn};
-use storage::{self as storage_session, OpenMode, Port, SecureFile, Session, Transaction};
+use storage::{self as storage_session, OpenMode, SecureFile, Session, Transaction};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-// Maximum number of attempts to perform a secure storage transaction to read or
-// delete a secure deletion secret.  Because the storageproxy may be restarted
-// while this code is running, it may be necessary to retry.  But because it's
-// unclear exactly what error codes may be returned when the proxy is shut down,
-// we conservatively retry all unexpected errors.  To avoid an infinite loop, we
-// set a limit on the number of retries (though hitting the limit and returning
-// an error will likely break the boot anyway).  Ideally, we should never need
-// more than one retry.  We allow three.
-const MAX_TRIES: usize = 3;
-
-// Each secret is 16 bytes.
-const SECRET_SIZE: usize = 16;
-// The factory reset secret is composed of two secrets, so 32 bytes, and it is
-// stored at offset 0. After this position (offset 32), all the secrets are
-// stored one after the other. On each secret a single bit on the first byte is
-// set to indicate that the secret is valid (mask 0x80). Any unused secret/newly
-// allocated space on the file is set to 0
-const FACTORY_RESET_SECRET_SIZE: usize = SECRET_SIZE * 2;
-const FACTORY_RESET_SECRET_POS: usize = 0;
-const FACTORY_FIRST_SECURE_DELETION_SECRET_POS: usize =
-    FACTORY_RESET_SECRET_POS + FACTORY_RESET_SECRET_SIZE;
-
-// We read secrets in blocks of 32, so 512 bytes.
-const BLOCK_SIZE: usize = SECRET_SIZE * 32;
-
-// Limit file size to 16 KiB (except for key upgrades, see
-// MAX_SECRET_FILE_SIZE_FOR_UPGRADES).
-const MAX_SECRET_FILE_SIZE: usize = BLOCK_SIZE * 32;
-
-// This is a higher file size limit, with the space above MAX_SECRET_FILE_SIZE
-// usable only for key IDs that need to be written as part of a key upgrade.
-// This is to reduce the probability that keys are degraded as a result of
-// upgrading.
-const MAX_SECRET_FILE_SIZE_FOR_UPGRADES: usize = MAX_SECRET_FILE_SIZE + 8 * BLOCK_SIZE;
-
-// We set a bit in the first byte of each slot to indicate that the slot is in
-// use. This reduces the maximum entropy of each slot to 127 bits.
-const IN_USE_FLAG: u8 = 0x80;
-
-// Name of the file to store secrets. The "_1" suffix is to allow for new file
-// formats/versions in the future.
-const SECURE_DELETION_SECRET_FILENAME: &str = "SecureDeletionSecrets_1";
-
-// TODO: Add crate static_assertions to trusty to replace these with static_assert!
-const _: () = assert!(
-    BLOCK_SIZE >= FACTORY_RESET_SECRET_SIZE,
-    "BLOCK_SIZE should be bigger than FACTORY_RESET_SECRET_SIZE"
-);
-const _: () = assert!((BLOCK_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
-const _: () =
-    assert!((FACTORY_RESET_SECRET_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
-
 fn get_secure_deletion_secret_file_session(wait_on_port: bool) -> Result<Session, Error> {
-    let session = Session::new(Port::TamperProof, wait_on_port).map_err(|e| {
+    let session = Session::new(SS_PORT, wait_on_port).map_err(|e| {
         km_err!(
             SecureHwCommunicationFailed,
             "failed to connect to secure storage port for opening secure deletion file: {:?}",
@@ -162,7 +113,7 @@ impl<'a> SecureDeletionSecretFile<'a> {
     // isn't currently in use. For this it will read the secure file in [BLOCK_SIZE] chunks and
     // move in [SECRET_SIZE] increments; checking if the IN_USE_FLAG is set on that position.
     fn find_empty_slot(&mut self, is_upgrade: bool) -> Result<Option<usize>, Error> {
-        let end = SecureDeletionSecretFile::get_max_file_size(is_upgrade);
+        let end = max_secret_file_size(is_upgrade);
         let file_size = self.get_file_size()?;
         let end = cmp::min(end, file_size);
         let mut block_buffer = [0; BLOCK_SIZE];
@@ -219,13 +170,6 @@ impl<'a> SecureDeletionSecretFile<'a> {
                 e
             )
         })
-    }
-
-    fn get_max_file_size(is_upgrade: bool) -> usize {
-        match is_upgrade {
-            true => MAX_SECRET_FILE_SIZE_FOR_UPGRADES,
-            false => MAX_SECRET_FILE_SIZE,
-        }
     }
 
     fn resize(&mut self, new_size: usize) -> Result<(), Error> {
@@ -287,7 +231,7 @@ impl TrustySecureDeletionSecretManager {
     // empty file on the file system, but this should be fine because we treat an empty file in the
     // same way we treat a non-existing file.
     fn get_factory_reset_secret_impl<'a>(
-        &'a self,
+        &'_ self,
         session: Option<&'a mut Session>,
     ) -> Result<RetrieveSecureDeletionSecretFileData<'a>, Error> {
         // Checking if we already have a cached secret we can return
@@ -352,7 +296,7 @@ impl TrustySecureDeletionSecretManager {
             RetrieveSecureDeletionSecretFileData::DataFoundOnFile(data) => Ok(data),
             RetrieveSecureDeletionSecretFileData::EmptyFileFound(mut sdsf_file) => {
                 sdsf_file.resize(BLOCK_SIZE)?;
-                debug!("Resized secure secrets file to size {}", BLOCK_SIZE);
+                debug!("Resized secure secrets file to size {BLOCK_SIZE}");
                 let mut buffer = [0; FACTORY_RESET_SECRET_SIZE];
                 rng.fill_bytes(&mut buffer);
                 sdsf_file.write_block(FACTORY_RESET_SECRET_POS, &buffer)?;
@@ -388,21 +332,21 @@ impl TrustySecureDeletionSecretManager {
         let mut session = match get_secure_deletion_secret_file_session(true) {
             Ok(session) => session,
             Err(e) => {
-                error!("Failed to open session to get secure deletion data: {:?}", e);
+                error!("Failed to open session to get secure deletion data: {e:?}");
                 return Err(e);
             }
         };
         let mut sdsf_file = match SecureDeletionSecretFile::open_or_create(&mut session) {
             Ok(sdsf_file) => sdsf_file,
             Err(e) => {
-                error!("Failed to open file to get secure deletion data: {:?}", e);
+                error!("Failed to open file to get secure deletion data: {e:?}");
                 return Err(e);
             }
         };
         let file_size = match sdsf_file.get_file_size() {
             Ok(file_size) => file_size,
             Err(e) => {
-                error!("Failed to read secure deletion data file size: {:?}", e);
+                error!("Failed to read secure deletion data file size: {e:?}");
                 return Err(e);
             }
         };
@@ -427,7 +371,7 @@ impl TrustySecureDeletionSecretManager {
                 }
             }
             Err(e) => {
-                error!("Failed to read secret from slot {}: {:?}", requested_slot, e);
+                error!("Failed to read secret from slot {requested_slot}: {e:?}");
                 Err(e)
             }
         }
@@ -474,7 +418,7 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
             match self.get_or_create_factory_reset_secret_impl(rng, false) {
                 Ok(data) => data,
                 Err(e) => {
-                    info!("Unable to get factory reset secret: {:?}", e);
+                    info!("Unable to get factory reset secret: {e:?}");
                     return Err(e);
                 }
             };
@@ -488,7 +432,7 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
         let empty_slot = match sdsf_file.find_empty_slot(is_upgrade) {
             Ok(slot) => slot,
             Err(e) => {
-                error!("Error while searching for key slot: {:?}", e);
+                error!("Error while searching for key slot: {e:?}");
                 return Err(e);
             }
         };
@@ -498,44 +442,41 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
             Some(slot_number) => slot_number,
             None => {
                 // No empty slot found, try to increase file size
-                let max_file_size = SecureDeletionSecretFile::get_max_file_size(is_upgrade);
+                let max_file_size = max_secret_file_size(is_upgrade);
                 if original_file_size >= max_file_size {
                     error!(
-                        "Didn't find a slot and can't grow the file larger than {}",
-                        original_file_size
+                        "Didn't find a slot and can't grow the file larger than {original_file_size}"
                     );
                     return Err(km_err!(
                         UnknownError,
-                        "didn't find a slot and can't grow the file larger than {}",
-                        original_file_size
+                        "didn't find a slot and can't grow the file larger than {original_file_size}"
                     ));
                 }
                 let new_size = original_file_size + BLOCK_SIZE;
-                debug!("Attempting to resize file from {} to {}", original_file_size, new_size);
+                debug!("Attempting to resize file from {original_file_size} to {new_size}");
                 if let Err(e) = sdsf_file.resize(new_size) {
-                    error!("Failed to grow file to make room for a key slot: {:?}", e);
+                    error!("Failed to grow file to make room for a key slot: {e:?}");
                     return Err(e);
                 }
-                debug!("Resized file to {}", new_size);
+                debug!("Resized file to {new_size}");
                 if let Err(e) = sdsf_file.zero_entries(original_file_size, new_size) {
-                    error!("Error zeroing space in extended file: {:?}", e);
+                    error!("Error zeroing space in extended file: {e:?}");
                     return Err(e);
                 }
                 original_file_size / SECRET_SIZE
             }
         };
 
-        debug!("Writing new deletion secret to key slot {}", empty_slot);
+        debug!("Writing new deletion secret to key slot {empty_slot}");
         if let Err(e) = sdsf_file
             .write_block(empty_slot * SECRET_SIZE, &secure_deletion_data.secure_deletion_secret)
         {
-            error!("Failed to write new deletion secret to key slot {}: {:?}", empty_slot, e);
+            error!("Failed to write new deletion secret to key slot {empty_slot}: {e:?}");
             return Err(e);
         }
         if let Err(e) = sdsf_file.finish_transaction() {
             error!(
-                "Failed to commit transaction writing new deletion secret to slot {}: {:?}",
-                empty_slot, e
+                "Failed to commit transaction writing new deletion secret to slot {empty_slot}: {e:?}"
             );
             return Err(e);
         }
@@ -554,7 +495,7 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
         };
         let requested_slot = slot.0 as usize;
         if requested_slot == 0 || requested_slot == 1 {
-            warn!("Requested slot {} which corresponds to factory reset secret", requested_slot);
+            warn!("Requested slot {requested_slot} which corresponds to factory reset secret");
             return Err(km_err!(
                 InvalidArgument,
                 "requested slot {} which does not contain a per-key secret",
@@ -585,7 +526,7 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
     fn delete_secret(&mut self, slot: SecureDeletionSlot) -> Result<(), Error> {
         let requested_slot = slot.0 as usize;
         if requested_slot == 0 || requested_slot == 1 {
-            debug!("key_slot == {}, nothing to delete", requested_slot);
+            debug!("key_slot == {requested_slot}, nothing to delete");
             return Err(km_err!(
                 InvalidArgument,
                 "requested slot {} which does not contain a per-key secret",
@@ -609,14 +550,14 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
             let mut session = match get_secure_deletion_secret_file_session(true) {
                 Ok(session) => session,
                 Err(e) => {
-                    error!("Failed to open session to retrieve secure deletion data: {:?}", e);
+                    error!("Failed to open session to retrieve secure deletion data: {e:?}");
                     continue;
                 }
             };
             let mut sdsf_file = match SecureDeletionSecretFile::open_or_create(&mut session) {
                 Ok(sdsf_file) => sdsf_file,
                 Err(e) => {
-                    error!("Failed to open file to retrieve secure deletion data: {:?}", e);
+                    error!("Failed to open file to retrieve secure deletion data: {e:?}");
                     continue;
                 }
             };
@@ -635,14 +576,10 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
                 continue;
             }
             debug!(
-                "Deleted secure key slot {}, zeroing {} to {}",
-                requested_slot, key_slot_start, key_slot_end
+                "Deleted secure key slot {requested_slot}, zeroing {key_slot_start} to {key_slot_end}"
             );
             if let Err(e) = sdsf_file.finish_transaction() {
-                error!(
-                    "Failed to commit transaction deleting key at slot {}: {:?}",
-                    requested_slot, e
-                );
+                error!("Failed to commit transaction deleting key at slot {requested_slot}: {e:?}");
                 continue;
             }
             debug!("Committed deletion");
@@ -657,7 +594,7 @@ impl SecureDeletionSecretManager for TrustySecureDeletionSecretManager {
         loop {
             match delete_secure_deletion_secret_file() {
                 Ok(_) => break,
-                Err(e) => error!("Couldn't delete file. Received error: {:?}", e),
+                Err(e) => error!("Couldn't delete file. Received error: {e:?}"),
             }
         }
     }
@@ -671,8 +608,7 @@ mod tests {
     use test::{expect, expect_eq, expect_ne};
 
     fn secret_manager_file_exists() -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.open_file(SECURE_DELETION_SECRET_FILENAME, OpenMode::Open).is_ok()
     }
 

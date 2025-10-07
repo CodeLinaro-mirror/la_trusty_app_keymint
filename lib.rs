@@ -17,6 +17,7 @@
 //! This library implements the functionality used by the KeyMint Trusty
 //! application.
 
+mod consts;
 mod ffi_bindings;
 mod ipc_manager;
 mod key_wrapper;
@@ -30,6 +31,8 @@ mod rng;
 mod rpc;
 mod secure_deletion_secret_manager;
 mod secure_storage_manager;
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
+mod security_vm;
 
 pub use ipc_manager::handle_port_connections;
 pub use key_wrapper::{TrustyAes, TrustyStorageKeyWrapper};
@@ -40,6 +43,13 @@ pub use rng::TrustyRng;
 pub use rpc::TrustyRpc;
 pub use secure_deletion_secret_manager::{SharedSddManager, TrustySecureDeletionSecretManager};
 pub use secure_storage_manager::{AttestationIds, CertSignInfo};
+
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
+pub use security_vm::VmSecureDeletionSecretManager;
+
+use storage::Port;
+const SS_PORT: Port =
+    if cfg!(feature = "ss_use_tdp") { Port::TamperDetectPersist } else { Port::TamperProof };
 
 /// Implementation of bootloader status indication for Trusty.
 // TODO: maintain the bootloader status and update it as the bootloader informs

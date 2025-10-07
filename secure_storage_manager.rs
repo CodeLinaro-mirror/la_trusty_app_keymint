@@ -16,6 +16,7 @@
 //! Module used to interact with keymint secure storage data.
 use crate::keybox;
 use crate::keymaster_attributes;
+use crate::SS_PORT;
 use alloc::{format, string::String, vec::Vec};
 use keymaster_attributes::UdsCerts;
 use kmr_common::{
@@ -30,7 +31,7 @@ use kmr_ta::device::{
 };
 use log::{error, info};
 use protobuf::{self, Message};
-use storage::{OpenMode, Port, SecureFile, Session};
+use storage::{OpenMode, SecureFile, Session};
 
 #[cfg(feature = "soft_attestation_fallback")]
 mod software;
@@ -61,7 +62,7 @@ fn get_key_slot_file_name(algorithm: SigningAlgorithm) -> String {
         SigningAlgorithm::Ec => "ec",
         SigningAlgorithm::Rsa => "rsa",
     };
-    format!("{}.{}", KM_ATTESTATION_KEY_CERT_PREFIX, suffix)
+    format!("{KM_ATTESTATION_KEY_CERT_PREFIX}.{suffix}")
 }
 
 // `session` and `secure_file` are of type `Option` because close() takes self by value, so this was
@@ -75,7 +76,7 @@ struct OpenSecureFile {
 impl OpenSecureFile {
     /// Opens a secure storage session and creates the requested file
     fn new(file_name: &str) -> Result<Self, Error> {
-        let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+        let mut session = Session::new(SS_PORT, true).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "couldn't create storage session: {:?}", e)
         })?;
         let secure_file = session.open_file(file_name, OpenMode::Create).map_err(|e| {
@@ -172,7 +173,7 @@ fn create_uds_cert_file() -> Result<OpenSecureFile, Error> {
 
 /// Delete the existing UDS certificates file
 fn delete_uds_cert_file() -> Result<(), Error> {
-    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+    let mut session = Session::new(SS_PORT, true).map_err(|e| {
         km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
     })?;
     session.remove(KM_RKP_UDS_CERT_FILENAME).map_err(|e| {
@@ -279,8 +280,7 @@ pub(crate) fn maybe_delete_uds_cert_chain() -> Result<(), Error> {
     if cert_chain_len != 0 {
         return Err(km_err!(
             UnknownError,
-            "couldn't delete all certificates, found {}",
-            cert_chain_len
+            "couldn't delete all certificates, found {cert_chain_len}"
         ));
     }
     Ok(())
@@ -299,11 +299,10 @@ pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Resul
     let attestation_key_data = read_attestation_key_content(algorithm)?;
     let cert_chain_len = attestation_key_data.get_certs().len();
     if cert_chain_len != 0 {
-        error!("Couldn't delete all certificates, found {}", cert_chain_len);
+        error!("Couldn't delete all certificates, found {cert_chain_len}");
         return Err(km_err!(
             UnknownError,
-            "couldn't delete all certificates, found {}",
-            cert_chain_len
+            "couldn't delete all certificates, found {cert_chain_len}"
         ));
     }
     Ok(())
@@ -370,7 +369,7 @@ pub(crate) fn provision_attestation_id_file(
 
 /// Delete all attestation IDs from secure storage.
 pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
-    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+    let mut session = Session::new(SS_PORT, true).map_err(|e| {
         km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
     })?;
     session.remove(KM_ATTESTATION_ID_FILENAME).map_err(|e| {
@@ -381,7 +380,7 @@ pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
 
 /// Return the contents of the specified file in secure storage.
 fn get_file_contents(file_name: &str) -> Result<Option<Vec<u8>>, Error> {
-    let mut session = Session::new(Port::TamperProof, true).map_err(|e| {
+    let mut session = Session::new(SS_PORT, true).map_err(|e| {
         km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
     })?;
     // Distinguishing between file not found and other errors, so we can match c++ behavior when
@@ -497,7 +496,7 @@ fn import_ec_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
     match crypto::ec::import_sec1_private_key(key_buffer) {
         Ok(key_material) => Ok(key_material),
         Err(e) => {
-            info!("couldn't parse as sec1 ECPrivateKey, will try as PKCS#8. Error {:?}", e);
+            info!("couldn't parse as sec1 ECPrivateKey, will try as PKCS#8. Error {e:?}");
             crypto::ec::import_pkcs8_key(key_buffer)
         }
     }
@@ -509,7 +508,7 @@ fn import_rsa_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
     match crypto::rsa::import_pkcs1_key(key_buffer) {
         Ok((key_material, _, _)) => Ok(key_material),
         Err(e) => {
-            info!("couldn't parse PKCS#1 RSA key, will try as PKCS#8. Error {:?}", e);
+            info!("couldn't parse PKCS#1 RSA key, will try as PKCS#8. Error {e:?}");
             let (key_material, _, _) = crypto::rsa::import_pkcs8_key(key_buffer)?;
             Ok(key_material)
         }
@@ -573,7 +572,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
         let result = read_attestation_key(key_type);
         #[cfg(feature = "soft_attestation_fallback")]
         if let Err(e) = result {
-            info!("failed to read attestation key ({:?}), fall back to test key", e);
+            info!("failed to read attestation key ({e:?}), fall back to test key");
             let fake = software::CertSignInfo::new();
             return fake.signing_key(key_type);
         }
@@ -584,7 +583,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
         let result = get_cert_chain(key_type);
         #[cfg(feature = "soft_attestation_fallback")]
         if let Err(e) = result {
-            info!("failed to read attestation chain ({:?}), fall back to test chain", e);
+            info!("failed to read attestation chain ({e:?}), fall back to test chain");
             let fake = software::CertSignInfo::new();
             return fake.cert_chain(key_type);
         }
@@ -619,33 +618,28 @@ mod tests {
 
     fn delete_key_file(algorithm: SigningAlgorithm) {
         let file_name = get_key_slot_file_name(algorithm);
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.remove(&file_name).expect("Couldn't delete attestation file.");
     }
 
     fn check_key_file_exists(algorithm: SigningAlgorithm) -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         let file_name = get_key_slot_file_name(algorithm);
         session.open_file(&file_name, OpenMode::Open).is_ok()
     }
 
     fn check_uds_certs_file_exists() -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.open_file(KM_RKP_UDS_CERT_FILENAME, OpenMode::Open).is_ok()
     }
 
     fn delete_attestation_id_file() {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.remove(KM_ATTESTATION_ID_FILENAME).expect("Couldn't delete attestation IDs file.");
     }
 
     fn check_attestation_id_file_exists() -> bool {
-        let mut session =
-            Session::new(Port::TamperProof, true).expect("Couldn't connect to storage");
+        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         session.open_file(KM_ATTESTATION_ID_FILENAME, OpenMode::Open).is_ok()
     }
 
