@@ -34,6 +34,7 @@ use protobuf::{self, Message};
 #[cfg(feature = "soft_attestation_fallback")]
 mod software;
 
+#[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
 mod trusty;
 
 /// Name of file holding attestation device ID information; matches the `kAttestationIdsFileName`
@@ -59,7 +60,7 @@ const MAX_UDS_CERT_CHAIN_LEN: usize = 3;
 ///
 /// A session allows for multiple read/write/delete operations to be
 /// chained.
-trait StorageSession {
+pub(crate) trait StorageSession {
     /// Reads the entire contents of a file.
     ///
     /// Returns `Ok(None)` if the file does not exist.
@@ -72,6 +73,15 @@ trait StorageSession {
 
     /// Deletes a file.
     fn delete_file(&self, path: &str) -> Result<(), Error>;
+
+    /// This method consumes the session to prevent further operations.
+    ///
+    /// This default implementation is a no-op, suitable for non-transactional
+    /// storage backends where write operations are performed immediately rather
+    /// than buffered.
+    fn commit(self: Box<Self>) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// An extension trait for `StorageSession` to add helper methods.
@@ -84,8 +94,11 @@ trait StorageSessionExt {
     /// Serializes and writes a protobuf message to a file.
     fn write_protobuf<M: Message>(&self, path: &str, message: &M) -> Result<(), Error>;
 
-    /// Performs a read-modify-write operation on a given protobuf file.
-    fn update_protobuf_file<M, F>(&self, path: &str, update_fn: F) -> Result<(), Error>
+    /// Performs a read-modify-write operation on a given protobuf file and commits the session.
+    ///
+    /// Since this method consumes the session, we must start a new one to read back the data
+    /// for subsequent operations such as verification.
+    fn update_protobuf_file<M, F>(self: Box<Self>, path: &str, update_fn: F) -> Result<(), Error>
     where
         M: Message + Default,
         F: FnOnce(&mut M) -> Result<(), Error>;
@@ -110,20 +123,27 @@ impl<T: ?Sized + StorageSession> StorageSessionExt for T {
         self.write_all(path, &serialized_buffer)
     }
 
-    fn update_protobuf_file<M, F>(&self, path: &str, update_fn: F) -> Result<(), Error>
+    fn update_protobuf_file<M, F>(self: Box<Self>, path: &str, update_fn: F) -> Result<(), Error>
     where
         M: Message + Default,
         F: FnOnce(&mut M) -> Result<(), Error>,
     {
         let mut message: M = self.read_protobuf(path)?;
         update_fn(&mut message)?;
-        self.write_protobuf(path, &message)
+        self.write_protobuf(path, &message)?;
+        self.commit()
     }
 }
 
 /// Factory function to start a new storage session.
 fn new_storage_session() -> Result<Box<dyn StorageSession>, Error> {
-    Ok(Box::new(trusty::TrustyStorageSession))
+    #[cfg(feature = "security_vm_km_w_trusted_hal")]
+    let session = crate::security_vm::VmStorageSession::new()?;
+
+    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+    let session = trusty::TrustyStorageSession;
+
+    Ok(Box::new(session))
 }
 
 /// Return the filename for the file holding attestation keys and certificates for the specified
@@ -233,6 +253,8 @@ pub(crate) fn maybe_delete_uds_cert_chain() -> Result<(), Error> {
         return Ok(());
     }
     session.delete_file(KM_RKP_UDS_CERT_FILENAME)?;
+    session.commit()?;
+    let session = new_storage_session()?;
     uds_cert_pb = session.read_protobuf(KM_RKP_UDS_CERT_FILENAME)?;
     let cert_chain_len = uds_cert_pb.get_certs().len();
     if cert_chain_len != 0 {
@@ -253,6 +275,7 @@ pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Resul
         Ok(())
     })?;
     // Checking that the certificates were indeed deleted
+    let session = new_storage_session()?;
     let attestation_key_data: AttestationKey = session.read_protobuf(&file_name)?;
     let cert_chain_len = attestation_key_data.get_certs().len();
     if cert_chain_len != 0 {
@@ -311,12 +334,15 @@ pub(crate) fn provision_attestation_id_file(
         _ => (),
     }
     let session = new_storage_session()?;
-    session.write_protobuf(KM_ATTESTATION_ID_FILENAME, &attestation_ids)
+    session.write_protobuf(KM_ATTESTATION_ID_FILENAME, &attestation_ids)?;
+    session.commit()
 }
 
 /// Delete all attestation IDs from secure storage.
 pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
-    new_storage_session()?.delete_file(KM_ATTESTATION_ID_FILENAME)
+    let session = new_storage_session()?;
+    session.delete_file(KM_ATTESTATION_ID_FILENAME)?;
+    session.commit()
 }
 
 /// Retrieve the attestation ID information from secure storage.
@@ -497,10 +523,9 @@ mod tests {
 
     fn delete_key_file(algorithm: SigningAlgorithm) {
         let file_name = get_key_slot_file_name(algorithm);
-        new_storage_session()
-            .unwrap()
-            .delete_file(&file_name)
-            .expect("Couldn't delete attestation file.");
+        let session = new_storage_session().unwrap();
+        session.delete_file(&file_name).expect("Couldn't delete attestation file.");
+        session.commit().unwrap();
     }
 
     fn check_key_file_exists(algorithm: SigningAlgorithm) -> bool {
@@ -521,10 +546,11 @@ mod tests {
     }
 
     fn delete_attestation_id_file() {
-        new_storage_session()
-            .unwrap()
+        let session = new_storage_session().unwrap();
+        session
             .delete_file(KM_ATTESTATION_ID_FILENAME)
-            .expect("Couldn't delete attestation IDs file.")
+            .expect("Couldn't delete attestation IDs file.");
+        session.commit().unwrap();
     }
 
     fn check_attestation_id_file_exists() -> bool {
