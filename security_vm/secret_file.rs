@@ -77,7 +77,7 @@ impl<'a> SecretFile<'a> {
     }
 
     pub(crate) fn is_empty(&self) -> KmResult<bool> {
-        self.0.is_empty()
+        Ok(self.0.is_empty()?)
     }
 
     pub(crate) fn read_factory_reset_secret(&self) -> KmResult<FactoryResetSecret> {
@@ -222,12 +222,12 @@ pub(crate) fn delete_secret(slot: SecureDeletionSlot, file_system: &Filesystem) 
     let file = SecretFile::open_write(&session)?;
     let zeroed_secret = SecureDeletionSecret::default();
     file.write_secret(slot, &zeroed_secret)?;
-    session.commit()
+    Ok(session.commit()?)
 }
 
 /// Deletes the entire secret file.
 pub(crate) fn delete_all(file_system: &Filesystem) -> KmResult<()> {
     let session = SecureStorage::connect()?.start_session(file_system)?;
     session.delete_file(SECURE_DELETION_SECRET_FILENAME)?;
-    session.commit()
+    Ok(session.commit()?)
 }
