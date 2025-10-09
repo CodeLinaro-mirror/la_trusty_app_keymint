@@ -114,7 +114,13 @@ fn main() {
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
         rpc: Box::new(TrustyRpc),
+        #[cfg(feature = "security_vm_km_w_trusted_hal")]
+        frp_secret_storage: Some(Box::new(keymint::security_vm::VmFrpSecretStorage)),
+        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         frp_secret_storage: Some(Box::new(keymint::TrustyFrpSecretStorage)),
+        #[cfg(feature = "security_vm_km_w_trusted_hal")]
+        frp_data_storage: Some(Box::new(keymint::security_vm::VmFrpDataStorage)),
+        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
