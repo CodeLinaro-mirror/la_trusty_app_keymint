@@ -81,13 +81,10 @@ impl<'a> SecretFile<'a> {
     }
 
     pub(crate) fn read_factory_reset_secret(&self) -> KmResult<FactoryResetSecret> {
-        let data =
-            self.0.read_at(FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE).map_err(|e| {
+        let arr: [u8; FACTORY_RESET_SECRET_SIZE] =
+            self.0.read_array_at(FACTORY_RESET_SECRET_POS).map_err(|e| {
                 km_err!(SecureHwCommunicationFailed, "failed to read factory reset secret: {e:?}")
             })?;
-        let arr = <[u8; FACTORY_RESET_SECRET_SIZE]>::try_from(data.as_slice()).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "incorrect factory reset secret size: {e:?}")
-        })?;
         Ok(arr.into())
     }
 
@@ -99,12 +96,10 @@ impl<'a> SecretFile<'a> {
 
     pub(crate) fn read_secret(&self, slot: SecureDeletionSlot) -> KmResult<SecureDeletionSecret> {
         let pos = to_secret_pos(slot)?;
-        let data = self
+        let arr: [u8; SECRET_SIZE] = self
             .0
-            .read_at(pos, SECRET_SIZE)
+            .read_array_at(pos)
             .map_err(|e| km_err!(SecureHwCommunicationFailed, "failed to read secret: {e:?}"))?;
-        let arr = <[u8; SECRET_SIZE]>::try_from(data.as_slice())
-            .map_err(|e| km_err!(SecureHwCommunicationFailed, "incorrect secret size: {e:?}"))?;
         Ok(arr.into())
     }
 
