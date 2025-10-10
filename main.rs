@@ -99,7 +99,7 @@ fn main() {
         sk_wrapper: None,
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
-        rpc: Box::new(TrustyRpc),
+        rpc: Box::new(TrustyRpc::new(&mut TrustyRng::default())),
         #[cfg(feature = "security_vm_km_w_trusted_hal")]
         frp_secret_storage: Some(Box::new(keymint::security_vm::VmFrpSecretStorage)),
         #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
