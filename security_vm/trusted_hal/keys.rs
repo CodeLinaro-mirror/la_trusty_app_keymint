@@ -35,6 +35,7 @@ pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::securit
     DeviceKeyId::DeviceKeyId,
     DiceBoundDerivationKey::DiceBoundDerivationKey,
     DiceBoundKeyResult::DiceBoundKeyResult,
+    KeySlot::KeySlot,
 };
 
 const HW_CRYPTO_KEY_SERVICE_NAME: &str =
@@ -110,5 +111,10 @@ impl HwCryptoKey {
                 v.len()
             )
         })
+    }
+
+    /// Retrieves the opaque keyslot material from the given key slot.
+    pub fn get_keyslot_data(&self, slot: KeySlot) -> KmResult<Strong<dyn IOpaqueKey>> {
+        self.inner.getKeyslotData(slot).context("get keyslot data")
     }
 }

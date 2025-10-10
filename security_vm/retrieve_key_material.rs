@@ -24,8 +24,9 @@ use super::common::{Context, KmResult};
 use super::trusted_hal::keys::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResult};
 use super::trusted_hal::storage::{self, SecureStorage};
 use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
+use alloc::boxed::Box;
 use kmr_common::{crypto, km_err};
-use kmr_ta::device::RetrieveKeyMaterial;
+use kmr_ta::device::{DeviceHmac, RetrieveKeyMaterial};
 use log::{debug, info};
 use serde::{Deserialize, Serialize};
 
@@ -115,6 +116,18 @@ impl RetrieveKeyMaterial for VmRetrieveKeyMaterial {
             "KAK is not supported in security VM. \
              See b/447285715 for more details."
         ))
+    }
+
+    /// This method is not supported in the Security VM configuration.
+    ///
+    /// The `ISharedSecret` HAL, which would use this key agreement, is
+    /// handled outside of the KeyMint TA in this environment. Calling this
+    /// method will result in a panic.
+    fn hmac_key_agreed(&self, _key: &crypto::hmac::Key) -> Option<Box<dyn DeviceHmac>> {
+        unimplemented!(
+            "ISharedSecret is not used by KeyMint in the Security VM; \
+            this method should not be called."
+        )
     }
 
     fn unique_id_hbk(&self, ckdf: &dyn crypto::Ckdf) -> KmResult<crypto::hmac::Key> {
