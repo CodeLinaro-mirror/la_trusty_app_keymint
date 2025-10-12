@@ -176,6 +176,12 @@ impl File<'_> {
         self.inner.setSize(new_size.try_into()?).context("set file size")
     }
 
+    /// Reads the entire content of the file.
+    pub fn read_all(&self) -> KmResult<Vec<u8>> {
+        let size = self.get_size()?;
+        self.read_at(0, size)
+    }
+
     /// Reads `size` bytes from the file starting at a specific `offset`.
     ///
     /// Returns an error if the number of bytes read does not match the requested size.
