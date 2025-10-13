@@ -14,18 +14,17 @@
  * limitations under the License.
  */
 
+use crate::consts::frp::{frp_data_file_name, FRP_DATA_FILE_PREFIX, FRP_SECRET_FILE_NAME};
 use kmr_common::frp_err;
 use storage::Port;
 use storage::{FileState, OpenMode, Session};
 
 /// FRP secret storage requires secrecy, tamper detection and persistence across device wipes.
 const SECRET_PORT: Port = Port::TamperDetectPersist;
-const FRP_SECRET_FILE_NAME: &str = "frp_secret_v0";
 
 // FRP data storage requires persistence across device wipes.  We don't need the secrecy and
 // tamper detection provided by [`Port::TamperDetectPersist`].
 const DATA_PORT: Port = Port::TamperDetectPersist;
-const FRP_DATA_FILE_PREFIX: &str = "frp_data_v0_";
 
 pub struct TrustyFrpSecretStorage;
 
@@ -53,7 +52,7 @@ pub struct TrustyFrpDataStorage;
 
 impl kmr_ta::device::FrpDataStorage for TrustyFrpDataStorage {
     fn store_data(&mut self, key: &str, data: &[u8]) -> Result<(), kmr_common::Error> {
-        let file_name = format!("{FRP_DATA_FILE_PREFIX}{key}");
+        let file_name = frp_data_file_name(key);
         Session::new(DATA_PORT, /* wait_for_port */ true)
             .map_err(|e| frp_err!(Failed, "Couldn't connect to storage: {:?}", e))?
             .write(&file_name, data)
@@ -61,7 +60,7 @@ impl kmr_ta::device::FrpDataStorage for TrustyFrpDataStorage {
     }
 
     fn retrieve_data(&self, key: &str) -> Result<Option<Vec<u8>>, kmr_common::Error> {
-        let file_name = format!("{FRP_DATA_FILE_PREFIX}{key}");
+        let file_name = frp_data_file_name(key);
         let mut session = Session::new(DATA_PORT, /* wait_for_port */ true)
             .map_err(|e| frp_err!(Failed, "Couldn't connect to storage: {:?}", e))?;
 
@@ -90,7 +89,7 @@ impl kmr_ta::device::FrpDataStorage for TrustyFrpDataStorage {
     }
 
     fn delete_data(&mut self, key: &str) -> Result<(), kmr_common::Error> {
-        let file_name = format!("{FRP_DATA_FILE_PREFIX}{key}");
+        let file_name = frp_data_file_name(key);
         Session::new(DATA_PORT, /* wait_for_port */ true)
             .map_err(|e| frp_err!(Failed, "Couldn't connect to storage: {:?}", e))?
             .remove(&file_name)

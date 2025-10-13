@@ -68,6 +68,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/service_manager/client \
 	$(call FIND_CRATE,ciborium) \
 	$(call FIND_CRATE,serde) \
+	$(call FIND_CRATE,thiserror) \
 
 endif
 
