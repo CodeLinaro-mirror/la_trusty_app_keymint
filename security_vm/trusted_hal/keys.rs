@@ -18,12 +18,16 @@
 
 use crate::security_vm::common::{Context, KmResult};
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
+    types::{HmacOperationParameters::HmacOperationParameters, OperationData::OperationData},
+    CryptoOperation::CryptoOperation,
+    CryptoOperationSet::CryptoOperationSet,
     IHwCryptoKey::{
         ClearKeyPolicy::ClearKeyPolicy, DerivedKey::DerivedKey,
         DerivedKeyParameters::DerivedKeyParameters, DerivedKeyPolicy::DerivedKeyPolicy,
         IHwCryptoKey,
     },
     IOpaqueKey::IOpaqueKey,
+    OperationParameters::OperationParameters,
 };
 use android_hardware_security_see_hwcrypto::binder::Strong;
 use kmr_common::km_err;
@@ -116,5 +120,45 @@ impl HwCryptoKey {
     /// Retrieves the opaque keyslot material from the given key slot.
     pub fn get_keyslot_data(&self, slot: KeySlot) -> KmResult<Strong<dyn IOpaqueKey>> {
         self.inner.getKeyslotData(slot).context("get keyslot data")
+    }
+
+    /// Computes an HMAC for the given `context` data using an opaque hardware key.
+    ///
+    /// This method constructs and processes a command list for the `IHwCryptoOperations` HAL
+    /// to perform the HMAC operation entirely within Trusted HAL, without exposing the key
+    /// material.
+    pub fn hmac(&self, key: Strong<dyn IOpaqueKey>, context: &[u8]) -> KmResult<Vec<u8>> {
+        let hw_crypto_op = self.inner.getHwCryptoOperations().context("get hwcrypto operations")?;
+
+        // Build the command list.
+        let hmac_parameters = HmacOperationParameters { key: Some(key) };
+        let op_parameters = OperationParameters::Hmac(hmac_parameters);
+        let operations = vec![
+            CryptoOperation::DataOutput(OperationData::DataBuffer(Vec::new())),
+            CryptoOperation::SetOperationParameters(op_parameters),
+            CryptoOperation::DataInput(OperationData::DataBuffer(context.to_vec())),
+            CryptoOperation::Finish(None),
+        ];
+        let mut crypto_sets = vec![CryptoOperationSet { context: None, operations }];
+
+        // Execute the command list.
+        hw_crypto_op.processCommandList(&mut crypto_sets).context("process command list")?;
+
+        // Extract the result.
+        let result_set = crypto_sets.into_iter().next().ok_or_else(|| {
+            km_err!(SecureHwCommunicationFailed, "hardware returned no operation sets")
+        })?;
+        let output_op = result_set
+            .operations
+            .into_iter()
+            .next()
+            .ok_or_else(|| km_err!(SecureHwCommunicationFailed, "operation set was empty"))?;
+        match output_op {
+            CryptoOperation::DataOutput(OperationData::DataBuffer(mac)) => Ok(mac),
+            _ => Err(km_err!(
+                SecureHwCommunicationFailed,
+                "first operation was not the expected DataOutput"
+            )),
+        }
     }
 }
