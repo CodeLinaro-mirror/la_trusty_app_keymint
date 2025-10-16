@@ -575,6 +575,28 @@ service_dispatcher! {
     }
 }
 
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
+fn keymint_ta(
+    hw_info: HardwareInfo,
+    rpc_info: RpcInfo,
+    imp: crypto::Implementation,
+    dev: kmr_ta::device::Implementation,
+) -> KeyMintTa {
+    let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
+    ta.set_device_hmac(alloc::boxed::Box::new(crate::security_vm::VmDeviceHmac));
+    ta
+}
+
+#[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+fn keymint_ta(
+    hw_info: HardwareInfo,
+    rpc_info: RpcInfo,
+    imp: crypto::Implementation,
+    dev: kmr_ta::device::Implementation,
+) -> KeyMintTa {
+    KeyMintTa::new(hw_info, rpc_info, imp, dev)
+}
+
 /// Main loop handler for the KeyMint TA.
 pub fn handle_port_connections(
     hw_info: HardwareInfo,
@@ -582,7 +604,7 @@ pub fn handle_port_connections(
     imp: crypto::Implementation,
     dev: kmr_ta::device::Implementation,
 ) -> Result<(), Error> {
-    let km_ta = Rc::new(RefCell::new(KeyMintTa::new(hw_info, rpc_info, imp, dev)));
+    let km_ta = Rc::new(RefCell::new(keymint_ta(hw_info, rpc_info, imp, dev)));
     let ns_service = KMService::new(Rc::clone(&km_ta));
     let legacy_service = KMLegacyService::new(Rc::clone(&km_ta));
     let sec_service = KMSecureService::new(km_ta);
