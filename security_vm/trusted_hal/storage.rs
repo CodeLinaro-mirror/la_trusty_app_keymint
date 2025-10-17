@@ -274,6 +274,16 @@ impl File<'_> {
         }
     }
 
+    /// Reads an array of `N` bytes from a specific offset.
+    pub fn read_array_at<const N: usize>(&self, offset: usize) -> Result<[u8; N]> {
+        let data_vec = self.read_at(offset, N)?;
+        // TODO(b//451483572): Use slice_as_array to avoid redundant copy for the vector to array
+        // conversion below.
+        data_vec
+            .try_into()
+            .map_err(|vec: Vec<_>| Error::ReadSizeMismatch { expected: N, actual: vec.len() })
+    }
+
     /// Writes a buffer to the file at a given `offset`.
     ///
     /// Returns the number of bytes written. This change is staged and requires
