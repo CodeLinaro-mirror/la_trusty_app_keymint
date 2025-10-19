@@ -87,9 +87,9 @@ fn main() {
         #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         keys: Box::new(TrustyKeys),
         sign_info: Some(Box::new(CertSignInfo)),
-        #[cfg(feature = "vm_nonsecure")]
+        #[cfg(feature = "vm_provisioning_via_hal")]
         attest_ids: None,
-        #[cfg(not(feature = "vm_nonsecure"))]
+        #[cfg(not(feature = "vm_provisioning_via_hal"))]
         attest_ids: Some(Box::new(keymint::AttestationIds)),
         sdd_mgr: Some(Box::new(shared_sdd_mgr)),
         bootloader: Box::new(kmr_ta::device::BootloaderDone),
