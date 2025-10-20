@@ -521,32 +521,31 @@ mod tests {
     // openssl ecparam -name prime256v1 -genkey -outform der -out eckey2.key
     const EC_PRIVATE_KEY_SEC1: &'static [u8] = include_bytes!("eckeysec1.key");
 
+    fn new_session() -> Box<dyn StorageSession> {
+        new_storage_session().expect("Couldn't create new storage session")
+    }
+
     fn delete_key_file(algorithm: SigningAlgorithm) {
         let file_name = get_key_slot_file_name(algorithm);
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         session.delete_file(&file_name).expect("Couldn't delete attestation file.");
         session.commit().unwrap();
     }
 
     fn check_key_file_exists(algorithm: SigningAlgorithm) -> bool {
         let file_name = get_key_slot_file_name(algorithm);
-        new_storage_session()
-            .unwrap()
-            .read_all(&file_name)
-            .expect("Couldn't open attestation file.")
-            .is_some()
+        new_session().read_all(&file_name).expect("Couldn't open attestation file.").is_some()
     }
 
     fn check_uds_certs_file_exists() -> bool {
-        new_storage_session()
-            .unwrap()
+        new_session()
             .read_all(KM_RKP_UDS_CERT_FILENAME)
             .expect("Couldn't open UdsCerts file.")
             .is_some()
     }
 
     fn delete_attestation_id_file() {
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         session
             .delete_file(KM_ATTESTATION_ID_FILENAME)
             .expect("Couldn't delete attestation IDs file.");
@@ -554,8 +553,7 @@ mod tests {
     }
 
     fn check_attestation_id_file_exists() -> bool {
-        new_storage_session()
-            .unwrap()
+        new_session()
             .read_all(KM_ATTESTATION_ID_FILENAME)
             .expect("Couldn't open attestation IDs file.")
             .is_some()
@@ -589,7 +587,7 @@ mod tests {
 
         let serialized_buffer = key_cert.write_to_bytes().expect("Couldn't serialize certs");
         let file_name = get_key_slot_file_name(algorithm);
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         session.write_all(&file_name, &serialized_buffer).unwrap();
 
         let key_type = SigningKeyType { which: SigningKey::Batch, algo_hint: algorithm };
@@ -709,7 +707,7 @@ mod tests {
         raw_protobuf.extend_from_slice(&test_key);
 
         let file_name = get_key_slot_file_name(algorithm);
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         session.write_all(&file_name, &raw_protobuf).unwrap();
 
         let att_key_comp = read_attestation_key(key_type).expect("Couldn't read key from storage");
@@ -865,7 +863,7 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn provision_uds_certs_works() {
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         if check_uds_certs_file_exists() {
             session.delete_file(KM_RKP_UDS_CERT_FILENAME).expect("Couldn't delete UdsCerts file");
         }
@@ -893,8 +891,7 @@ mod tests {
     // #[test]
     fn clear_uds_certs_works() {
         if check_uds_certs_file_exists() {
-            new_storage_session()
-                .unwrap()
+            new_session()
                 .delete_file(KM_RKP_UDS_CERT_FILENAME)
                 .expect("Couldn't delete UdsCerts file");
         }
@@ -911,7 +908,7 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn get_clear_uds_certs_after_delete_works() {
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         if check_uds_certs_file_exists() {
             session.delete_file(KM_RKP_UDS_CERT_FILENAME).expect("Couldn't delete UdsCerts file");
         }
@@ -951,7 +948,7 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn single_attestation_id_field() {
-        let session = new_storage_session().unwrap();
+        let session = new_session();
 
         let mut attestation_ids = keymaster_attributes::AttestationIds::new();
         let brand = b"new brand";
@@ -1129,7 +1126,7 @@ mod tests {
         let serialized_buffer =
             attestation_ids.write_to_bytes().expect("Couldn't serialize attestationIds");
 
-        let session = new_storage_session().unwrap();
+        let session = new_session();
         session.write_all(KM_ATTESTATION_ID_FILENAME, &serialized_buffer).unwrap();
 
         let attestation_ids_info =
