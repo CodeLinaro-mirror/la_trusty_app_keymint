@@ -21,17 +21,95 @@
 //! - A RAII-based `Session` that automatically handles transaction cleanup.
 //! - A `File` type with safe, lifetime-bound operations.
 
-use crate::security_vm::common::{Context, KmResult};
 use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
-    Availability::Availability, CreationMode::CreationMode, FileMode::FileMode,
-    Filesystem::Filesystem, IFile::IFile, ISecureStorage::ISecureStorage,
-    IStorageSession::IStorageSession, Integrity::Integrity, OpenOptions::OpenOptions,
+    Availability::Availability,
+    CreationMode::CreationMode,
+    FileMode::FileMode,
+    Filesystem::Filesystem,
+    IFile::IFile,
+    ISecureStorage::{
+        ISecureStorage, ERR_AB_UPDATE_IN_PROGRESS, ERR_ALREADY_EXISTS, ERR_BAD_TRANSACTION,
+        ERR_FS_TAMPERED, ERR_NOT_FOUND, ERR_UNSUPPORTED_PROPERTIES,
+    },
+    IStorageSession::IStorageSession,
+    Integrity::Integrity,
+    OpenOptions::OpenOptions,
 };
-use android_hardware_security_see_storage::binder::Strong;
+use android_hardware_security_see_storage::binder::{self, Strong};
+use core::num::TryFromIntError;
 use core::sync::atomic::{AtomicBool, Ordering};
-use kmr_common::km_err;
 use log::{debug, trace, warn};
 use service_manager::wait_for_interface;
+use thiserror::Error;
+
+#[derive(Error, Debug)]
+pub enum Error {
+    #[error("File not found: {0}")]
+    FileNotFound(String),
+
+    #[error("File already exists: {0}")]
+    FileAlreadyExists(String),
+
+    #[error("FS tampered")]
+    FsTampered,
+
+    #[error("Unsupported properties")]
+    UnsupportedProperties,
+
+    #[error("A/B update in progress")]
+    AbUpdateInProgress,
+
+    #[error("Bad transaction")]
+    BadTransaction,
+
+    #[error("Binder transaction failed: {status}")]
+    Binder { status: binder::Status },
+
+    #[error("Read returned unexpected size: expected {expected}, got {actual}")]
+    ReadSizeMismatch { expected: usize, actual: usize },
+
+    #[error("Failed to write all bytes: expected {expected}, wrote {actual}")]
+    WriteSizeMismatch { expected: usize, actual: usize },
+
+    #[error(transparent)]
+    IntConversion(#[from] TryFromIntError),
+}
+
+/// A specialized `Result` type for storage operations.
+pub type Result<T> = core::result::Result<T, Error>;
+
+impl From<Error> for kmr_common::Error {
+    fn from(e: Error) -> Self {
+        kmr_common::km_err!(SecureHwCommunicationFailed, "{e:?}")
+    }
+}
+
+/// Converts a `binder::Status` from a file operation (like open or delete) into a `storage::Error`.
+fn file_op_error_to_storage_error(status: binder::Status, path: &str) -> Error {
+    match status.service_specific_error() {
+        ERR_NOT_FOUND => Error::FileNotFound(path.to_string()),
+        ERR_ALREADY_EXISTS => Error::FileAlreadyExists(path.to_string()),
+        _ => status.into(),
+    }
+}
+
+impl From<binder::Status> for Error {
+    fn from(status: binder::Status) -> Self {
+        match status.service_specific_error() {
+            ERR_FS_TAMPERED => Error::FsTampered,
+            ERR_UNSUPPORTED_PROPERTIES => Error::UnsupportedProperties,
+            ERR_AB_UPDATE_IN_PROGRESS => Error::AbUpdateInProgress,
+            ERR_BAD_TRANSACTION => Error::BadTransaction,
+            _ => Error::Binder { status },
+        }
+    }
+}
+
+impl From<binder::StatusCode> for Error {
+    fn from(status_code: binder::StatusCode) -> Self {
+        binder::Status::from(status_code).into()
+    }
+}
 
 /// A tamper-proof filesystem.
 pub const TAMPER_PROOF_FS: Filesystem = Filesystem {
@@ -64,20 +142,28 @@ pub struct SecureStorage {
 
 impl SecureStorage {
     /// Connects to the secure storage service.
-    pub fn connect() -> KmResult<Self> {
+    pub fn connect() -> Result<Self> {
         trace!("Connecting to secure storage service...");
-        let inner = wait_for_interface::<dyn ISecureStorage>(SECURE_STORAGE_SERVICE_NAME)
-            .with_context(|| format!("connect to interface {}", SECURE_STORAGE_SERVICE_NAME))?;
+        let inner = wait_for_interface::<dyn ISecureStorage>(SECURE_STORAGE_SERVICE_NAME)?;
         debug!("Successfully connected to secure storage service.");
         Ok(Self { inner })
     }
 
     /// Starts a new transactional session.
-    pub fn start_session(&self, file_system: &Filesystem) -> KmResult<Session> {
-        let inner = self.inner.startSession(file_system).context("start secure storage session")?;
+    pub fn start_session(&self, file_system: &Filesystem) -> Result<Session> {
+        let inner = self.inner.startSession(file_system)?;
         debug!("Successfully started a new secure storage session.");
         Ok(Session { inner, is_dirty: AtomicBool::new(false) })
     }
+}
+
+/// Creates a new transactional session for the tamper-proof filesystem.
+///
+/// This is a convenience function that connects to the `ISecureStorage` service
+/// and starts a session with predefined tamper-proof properties.
+pub fn new_tamper_proof_fs_session() -> Result<Session> {
+    let storage = SecureStorage::connect()?;
+    storage.start_session(&TAMPER_PROOF_FS)
 }
 
 /// A transactional session for secure storage operations.
@@ -99,18 +185,45 @@ impl Session {
     ///
     /// The returned `File` is tied to the lifetime of this session, ensuring it
     /// cannot outlive the transaction it belongs to.
-    pub fn open_file<'a>(&'a self, path: &str, options: &OpenOptions) -> KmResult<File<'a>> {
-        let file =
-            self.inner.openFile(path, options).with_context(|| format!("open file '{}'", path))?;
+    pub fn open_file<'a>(&'a self, path: &str, options: &OpenOptions) -> Result<File<'a>> {
+        let file = self
+            .inner
+            .openFile(path, options)
+            .map_err(|status| file_op_error_to_storage_error(status, path))?;
         Ok(File { inner: file, session: self })
     }
 
     /// Deletes a file as part of the transaction.
     ///
     /// The deletion is staged and will only be persisted when the session is committed.
-    pub fn delete_file(&self, path: &str) -> KmResult<()> {
+    pub fn delete_file(&self, path: &str) -> Result<()> {
         self.is_dirty.store(true, Ordering::Relaxed);
-        self.inner.deleteFile(path).with_context(|| format!("delete file '{}'", path))
+        self.inner.deleteFile(path).map_err(|status| file_op_error_to_storage_error(status, path))
+    }
+
+    /// Lists all filenames in the given directory path.
+    ///
+    /// This method handles the pagination of the underlying `IDir` interface,
+    /// returning a complete list of all files in the directory.
+    pub fn list_files_in_dir(&self, path: &str) -> Result<Vec<String>> {
+        trace!("Listing files in directory: {path}");
+        let dir = self
+            .inner
+            .openDir(path)
+            .map_err(|status| file_op_error_to_storage_error(status, path))?;
+
+        let mut all_filenames = Vec::new();
+        loop {
+            // A maxCount of 0 signifies no limit.
+            let filenames = dir.readNextFilenames(0)?;
+            if filenames.is_empty() {
+                break;
+            }
+            all_filenames.extend(filenames);
+        }
+
+        debug!("Found {path} files in directory '{}'", all_filenames.len());
+        Ok(all_filenames)
     }
 
     /// Commits all pending changes in the session unconditionally.
@@ -119,9 +232,9 @@ impl Session {
     ///
     /// TODO(b/433726493): Investigate using `stageChangesForCommitOnAbUpdateComplete` for commit.
     /// The API allows staging changes during an A/B update, which is safer than a direct commit.
-    pub fn commit(self) -> KmResult<()> {
+    pub fn commit(self) -> Result<()> {
         debug!("Committing all changes in the current session.");
-        self.inner.commitChanges().context("commit changes")?;
+        self.inner.commitChanges()?;
         self.is_dirty.store(false, Ordering::Relaxed);
         Ok(())
     }
@@ -129,7 +242,7 @@ impl Session {
     /// Commits the transaction only if changes have been made.
     ///
     /// This method consumes the session to prevent further operations.
-    pub fn commit_if_dirty(self) -> KmResult<()> {
+    pub fn commit_if_dirty(self) -> Result<()> {
         if self.is_dirty.load(Ordering::Relaxed) {
             debug!("Session is dirty, committing changes.");
             self.commit()
@@ -161,46 +274,57 @@ pub struct File<'a> {
 
 impl File<'_> {
     /// Gets the size of the file in bytes.
-    pub fn get_size(&self) -> KmResult<usize> {
-        Ok(self.inner.getSize().context("get file size")?.try_into()?)
+    pub fn get_size(&self) -> Result<usize> {
+        Ok(self.inner.getSize()?.try_into()?)
     }
 
     /// Checks if the file is empty.
-    pub fn is_empty(&self) -> KmResult<bool> {
+    pub fn is_empty(&self) -> Result<bool> {
         self.get_size().map(|size| size == 0)
     }
 
     /// Sets the size of the file. This may truncate or expand the file.
-    pub fn set_size(&self, new_size: usize) -> KmResult<()> {
+    pub fn set_size(&self, new_size: usize) -> Result<()> {
         self.session.is_dirty.store(true, Ordering::Relaxed);
-        self.inner.setSize(new_size.try_into()?).context("set file size")
+        self.inner.setSize(new_size.try_into()?)?;
+        Ok(())
+    }
+
+    /// Reads the entire content of the file.
+    pub fn read_all(&self) -> Result<Vec<u8>> {
+        let size = self.get_size()?;
+        self.read_at(0, size)
     }
 
     /// Reads `size` bytes from the file starting at a specific `offset`.
     ///
     /// Returns an error if the number of bytes read does not match the requested size.
-    pub fn read_at(&self, offset: usize, size: usize) -> KmResult<Vec<u8>> {
-        let data =
-            self.inner.read(size.try_into()?, offset.try_into()?).context("read from file")?;
+    pub fn read_at(&self, offset: usize, size: usize) -> Result<Vec<u8>> {
+        let data = self.inner.read(size.try_into()?, offset.try_into()?)?;
         if data.len() == size {
             Ok(data)
         } else {
-            Err(km_err!(
-                UnknownError,
-                "read returned unexpected size: expected {}, got {}",
-                size,
-                data.len()
-            ))
+            Err(Error::ReadSizeMismatch { expected: size, actual: data.len() })
         }
+    }
+
+    /// Reads an array of `N` bytes from a specific offset.
+    pub fn read_array_at<const N: usize>(&self, offset: usize) -> Result<[u8; N]> {
+        let data_vec = self.read_at(offset, N)?;
+        // TODO(b//451483572): Use slice_as_array to avoid redundant copy for the vector to array
+        // conversion below.
+        data_vec
+            .try_into()
+            .map_err(|vec: Vec<_>| Error::ReadSizeMismatch { expected: N, actual: vec.len() })
     }
 
     /// Writes a buffer to the file at a given `offset`.
     ///
     /// Returns the number of bytes written. This change is staged and requires
     /// the session to be committed.
-    fn write_at(&self, offset: usize, buffer: &[u8]) -> KmResult<usize> {
+    fn write_at(&self, offset: usize, buffer: &[u8]) -> Result<usize> {
         self.session.is_dirty.store(true, Ordering::Relaxed);
-        Ok(self.inner.write(offset.try_into()?, buffer).context("write to file")?.try_into()?)
+        Ok(self.inner.write(offset.try_into()?, buffer)?.try_into()?)
     }
 
     /// Writes the entire buffer to the file at a given `offset`.
@@ -209,18 +333,13 @@ impl File<'_> {
     /// error if the number of bytes written does not match the buffer's length.
     ///
     /// This change is staged and requires the session to be committed.
-    pub fn write_all_at(&self, offset: usize, buffer: &[u8]) -> KmResult<()> {
+    pub fn write_all_at(&self, offset: usize, buffer: &[u8]) -> Result<()> {
         let size_written = self.write_at(offset, buffer)?;
 
         if size_written == buffer.len() {
             Ok(())
         } else {
-            Err(km_err!(
-                UnknownError,
-                "failed to write all bytes: expected {}, wrote {}",
-                buffer.len(),
-                size_written
-            ))
+            Err(Error::WriteSizeMismatch { expected: buffer.len(), actual: size_written })
         }
     }
 }

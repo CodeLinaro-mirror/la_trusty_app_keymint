@@ -23,6 +23,7 @@ mod ipc_manager;
 mod key_wrapper;
 mod keybox;
 // Trusty should not lint generated code
+mod frp;
 #[allow(warnings)]
 mod keymaster_attributes;
 mod keys;
@@ -32,8 +33,9 @@ mod rpc;
 mod secure_deletion_secret_manager;
 mod secure_storage_manager;
 #[cfg(feature = "security_vm_km_w_trusted_hal")]
-mod security_vm;
+pub mod security_vm;
 
+pub use frp::{TrustyFrpDataStorage, TrustyFrpSecretStorage};
 pub use ipc_manager::handle_port_connections;
 pub use key_wrapper::{TrustyAes, TrustyStorageKeyWrapper};
 pub use keys::legacy::TrustyLegacyKeyBlobHandler;
@@ -43,9 +45,6 @@ pub use rng::TrustyRng;
 pub use rpc::TrustyRpc;
 pub use secure_deletion_secret_manager::{SharedSddManager, TrustySecureDeletionSecretManager};
 pub use secure_storage_manager::{AttestationIds, CertSignInfo};
-
-#[cfg(feature = "security_vm_km_w_trusted_hal")]
-pub use security_vm::VmSecureDeletionSecretManager;
 
 use storage::Port;
 const SS_PORT: Port =

@@ -77,17 +77,14 @@ impl<'a> SecretFile<'a> {
     }
 
     pub(crate) fn is_empty(&self) -> KmResult<bool> {
-        self.0.is_empty()
+        Ok(self.0.is_empty()?)
     }
 
     pub(crate) fn read_factory_reset_secret(&self) -> KmResult<FactoryResetSecret> {
-        let data =
-            self.0.read_at(FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE).map_err(|e| {
+        let arr: [u8; FACTORY_RESET_SECRET_SIZE] =
+            self.0.read_array_at(FACTORY_RESET_SECRET_POS).map_err(|e| {
                 km_err!(SecureHwCommunicationFailed, "failed to read factory reset secret: {e:?}")
             })?;
-        let arr = <[u8; FACTORY_RESET_SECRET_SIZE]>::try_from(data.as_slice()).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "incorrect factory reset secret size: {e:?}")
-        })?;
         Ok(arr.into())
     }
 
@@ -99,12 +96,10 @@ impl<'a> SecretFile<'a> {
 
     pub(crate) fn read_secret(&self, slot: SecureDeletionSlot) -> KmResult<SecureDeletionSecret> {
         let pos = to_secret_pos(slot)?;
-        let data = self
+        let arr: [u8; SECRET_SIZE] = self
             .0
-            .read_at(pos, SECRET_SIZE)
+            .read_array_at(pos)
             .map_err(|e| km_err!(SecureHwCommunicationFailed, "failed to read secret: {e:?}"))?;
-        let arr = <[u8; SECRET_SIZE]>::try_from(data.as_slice())
-            .map_err(|e| km_err!(SecureHwCommunicationFailed, "incorrect secret size: {e:?}"))?;
         Ok(arr.into())
     }
 
@@ -148,8 +143,7 @@ impl<'a> SecretFile<'a> {
             ));
         }
         debug!(
-            "No empty slots found; resizing secrets file from {} to {}",
-            current_file_size, new_size
+            "No empty slots found; resizing secrets file from {current_file_size} to {new_size}"
         );
         self.0.set_size(new_size)?;
 
@@ -223,12 +217,12 @@ pub(crate) fn delete_secret(slot: SecureDeletionSlot, file_system: &Filesystem) 
     let file = SecretFile::open_write(&session)?;
     let zeroed_secret = SecureDeletionSecret::default();
     file.write_secret(slot, &zeroed_secret)?;
-    session.commit()
+    Ok(session.commit()?)
 }
 
 /// Deletes the entire secret file.
 pub(crate) fn delete_all(file_system: &Filesystem) -> KmResult<()> {
     let session = SecureStorage::connect()?.start_session(file_system)?;
     session.delete_file(SECURE_DELETION_SECRET_FILENAME)?;
-    session.commit()
+    Ok(session.commit()?)
 }

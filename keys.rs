@@ -15,6 +15,7 @@
  */
 //! Trusty implementation of RetrieveKeyMaterial.
 
+use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
 use alloc::vec::Vec;
 use core::ffi::CStr;
 use core::mem::size_of;
@@ -26,9 +27,6 @@ pub(crate) mod legacy;
 
 /// Size of a key agreement key in bytes.
 const TRUSTY_KM_KAK_SIZE: usize = 32;
-
-/// Size of a key wrapping key in bytes.
-const TRUSTY_KM_WRAPPING_KEY_SIZE: usize = 16;
 
 /// Key slot identification; matches the value used in
 /// `OpenSSLKeymasterEnforcement::GetKeyAgreementKey` in `openssl_keymaster_enforcement.cpp` for

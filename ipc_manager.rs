@@ -16,7 +16,7 @@
 //! Trusty handler for IPC connections. It handles both secure and non-secure world ports.
 use crate::secure_storage_manager;
 use alloc::{rc::Rc, vec::Vec};
-use core::{cell::RefCell, mem};
+use core::{cell::RefCell, fmt, mem};
 use keymint_access_policy::{
     keymint_check_secure_target_access_policy_provisioning, KEYMINT_ACCESSIBLE_UUIDS,
 };
@@ -31,7 +31,7 @@ use kmr_common::{
         SetWrappedAttestationKeyResponse, TrustyMessageId, TrustyPerformOpReq, TrustyPerformOpRsp,
         TrustyPerformSecureOpReq, TrustyPerformSecureOpRsp,
     },
-    Error,
+    Error, ErrorKind, ErrorLocation,
 };
 use kmr_ta::{self, device::SigningAlgorithm, split_rsp, HardwareInfo, KeyMintTa, RpcInfo};
 use kmr_wire::keymint::{Algorithm, BootInfo};
@@ -103,6 +103,13 @@ fn keymaster_algorithm_to_signing_algorithm(
     }
 }
 
+fn log_error(msg: fmt::Arguments, location: Option<ErrorLocation>) {
+    match location {
+        Some(l) => error!("Error: {msg} ({}:{})", l.file, l.line),
+        None => error!("Error: {msg}"),
+    };
+}
+
 /// TIPC service implementation for communication with the HAL service in Android.
 struct KMService {
     km_ta: Rc<RefCell<KeyMintTa>>,
@@ -132,8 +139,8 @@ impl Service for KMService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        debug!("Accepted connection from uuid {:?}.", peer);
-        Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
+        debug!("Accepted connection from uuid {peer:?}.");
+        Ok(ConnectResult::Accept(Context { uuid: *peer }))
     }
 
     fn on_message(
@@ -143,13 +150,13 @@ impl Service for KMService {
         msg: Self::Message,
     ) -> tipc::Result<MessageResult> {
         debug!("Received a message.");
-        let resp_vec = self.handle_message(&msg.0).map_err(|e| match e {
-            Error::Hal(_, err_msg) => {
-                error!("Error: {} in handling the message.", err_msg);
+        let resp_vec = self.handle_message(&msg.0).map_err(|e| match e.kind() {
+            ErrorKind::Hal(_, msg) => {
+                log_error(format_args!("{msg} in handling the message"), e.location());
                 TipcError::InvalidData
             }
-            Error::Alloc(err_msg) => {
-                error!("Error: {} in handling the message.", err_msg);
+            ErrorKind::Alloc(msg) => {
+                log_error(format_args!("{msg} in handling the message"), e.location());
                 TipcError::AllocError
             }
             _ => TipcError::UnknownError,
@@ -248,7 +255,7 @@ impl KMLegacyService {
                     boot_patchlevel: *boot_patchlevel,
                 };
                 if let Err(e) = self.km_ta.borrow_mut().set_boot_info(boot_info) {
-                    error!("failed to set boot info: {:?}", e);
+                    error!("failed to set boot info: {e:?}");
                 }
             }
             _ => info!("not all boot information available yet"),
@@ -407,8 +414,8 @@ impl Service for KMLegacyService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        debug!("Accepted connection from uuid {:?}.", peer);
-        Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
+        debug!("Accepted connection from uuid {peer:?}.");
+        Ok(ConnectResult::Accept(Context { uuid: *peer }))
     }
 
     fn on_message(
@@ -419,27 +426,29 @@ impl Service for KMLegacyService {
     ) -> tipc::Result<MessageResult> {
         debug!("Received legacy message.");
         let req_msg = legacy::deserialize_trusty_req(&msg.0).map_err(|e| {
-            error!("Received error when parsing legacy message: {:?}", e);
+            error!("Received error when parsing legacy message: {e:?}");
             TipcError::InvalidData
         })?;
         let op = req_msg.code();
 
         let resp = match self.handle_message(req_msg) {
             Ok(resp_msg) => legacy::serialize_trusty_rsp(resp_msg).map_err(|e| {
-                error!("failed to serialize legacy response message: {:?}", e);
+                error!("failed to serialize legacy response message: {e:?}");
                 TipcError::InvalidData
             })?,
-            Err(Error::Hal(rc, msg)) => {
-                error!("operation {:?} failed: {:?} {}", op, rc, msg);
-                legacy::serialize_trusty_error_rsp(op, rc).map_err(|e| {
-                    error!("failed to serialize legacy error {:?} response message: {:?}", rc, e);
-                    TipcError::InvalidData
-                })?
-            }
-            Err(e) => {
-                error!("error handling legacy message: {:?}", e);
-                return Err(TipcError::UnknownError);
-            }
+            Err(e) => match e.kind() {
+                ErrorKind::Hal(rc, msg) => {
+                    log_error(format_args!("operation {op:?} failed {rc:?} {msg}"), e.location());
+                    legacy::serialize_trusty_error_rsp(op, *rc).map_err(|e| {
+                        error!("failed to serialize legacy error {rc:?} response message: {e:?}");
+                        TipcError::InvalidData
+                    })?
+                }
+                _ => {
+                    error!("error handling legacy message: {e:?}");
+                    return Err(TipcError::UnknownError);
+                }
+            },
         };
         handle.send(&KMMessage(resp))?;
         Ok(MessageResult::MaintainConnection)
@@ -510,8 +519,8 @@ impl Service for KMSecureService {
         _handle: &Handle,
         peer: &Uuid,
     ) -> tipc::Result<ConnectResult<Self::Connection>> {
-        debug!("Accepted connection from uuid {:?}.", peer);
-        Ok(ConnectResult::Accept(Context { uuid: peer.clone() }))
+        debug!("Accepted connection from uuid {peer:?}.");
+        Ok(ConnectResult::Accept(Context { uuid: *peer }))
     }
 
     fn on_message(
@@ -523,7 +532,7 @@ impl Service for KMSecureService {
         debug!("Received secure message.");
 
         let req_msg = legacy::deserialize_trusty_secure_req(&msg.0).map_err(|e| {
-            error!("Received error when parsing message: {:?}", e);
+            error!("Received error when parsing message: {e:?}");
             TipcError::InvalidData
         })?;
         let op = req_msg.code();
@@ -536,23 +545,22 @@ impl Service for KMSecureService {
 
         let resp = match self.handle_message(req_msg) {
             Ok(resp_msg) => legacy::serialize_trusty_secure_rsp(resp_msg).map_err(|e| {
-                error!("failed to serialize legacy response secure message: {:?}", e);
+                error!("failed to serialize legacy response secure message: {e:?}");
                 TipcError::InvalidData
             })?,
-            Err(Error::Hal(rc, msg)) => {
-                error!("operation {:?} failed: {:?} {}", op, rc, msg);
-                legacy::serialize_trusty_secure_error_rsp(op, rc).map_err(|e| {
-                    error!(
-                        "failed to serialize legacy error {:?} response secure message: {:?}",
-                        rc, e
-                    );
-                    TipcError::InvalidData
-                })?
-            }
-            Err(e) => {
-                error!("error handling secure legacy message: {:?}", e);
-                return Err(TipcError::UnknownError);
-            }
+            Err(e) => match e.kind() {
+                ErrorKind::Hal(rc, msg) => {
+                    log_error(format_args!("operation {op:?} failed {rc:?} {msg}"), e.location());
+                    legacy::serialize_trusty_secure_error_rsp(op, *rc).map_err(|e| {
+                        error!("failed to serialize legacy error {rc:?} response secure message: {e:?}");
+                        TipcError::InvalidData
+                    })?
+                }
+                _ => {
+                    error!("error handling secure legacy message: {e:?}");
+                    return Err(TipcError::UnknownError);
+                }
+            },
         };
         handle.send(&KMMessage(resp))?;
         Ok(MessageResult::MaintainConnection)
@@ -567,6 +575,28 @@ service_dispatcher! {
     }
 }
 
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
+fn keymint_ta(
+    hw_info: HardwareInfo,
+    rpc_info: RpcInfo,
+    imp: crypto::Implementation,
+    dev: kmr_ta::device::Implementation,
+) -> KeyMintTa {
+    let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
+    ta.set_device_hmac(alloc::boxed::Box::new(crate::security_vm::VmDeviceHmac));
+    ta
+}
+
+#[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+fn keymint_ta(
+    hw_info: HardwareInfo,
+    rpc_info: RpcInfo,
+    imp: crypto::Implementation,
+    dev: kmr_ta::device::Implementation,
+) -> KeyMintTa {
+    KeyMintTa::new(hw_info, rpc_info, imp, dev)
+}
+
 /// Main loop handler for the KeyMint TA.
 pub fn handle_port_connections(
     hw_info: HardwareInfo,
@@ -574,7 +604,7 @@ pub fn handle_port_connections(
     imp: crypto::Implementation,
     dev: kmr_ta::device::Implementation,
 ) -> Result<(), Error> {
-    let km_ta = Rc::new(RefCell::new(KeyMintTa::new(hw_info, rpc_info, imp, dev)));
+    let km_ta = Rc::new(RefCell::new(keymint_ta(hw_info, rpc_info, imp, dev)));
     let ns_service = KMService::new(Rc::clone(&km_ta));
     let legacy_service = KMLegacyService::new(Rc::clone(&km_ta));
     let sec_service = KMSecureService::new(km_ta);

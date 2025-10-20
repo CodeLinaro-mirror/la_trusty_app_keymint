@@ -16,12 +16,11 @@
 //! Module used to interact with keymint secure storage data.
 use crate::keybox;
 use crate::keymaster_attributes;
-use crate::SS_PORT;
-use alloc::{format, string::String, vec::Vec};
-use keymaster_attributes::UdsCerts;
+use alloc::{boxed::Box, format, string::String, vec::Vec};
+use keymaster_attributes::{AttestationKey, UdsCerts};
 use kmr_common::{
     crypto::{self, KeyMaterial},
-    km_err, try_to_vec, vec_try, vec_try_with_capacity,
+    km_err, try_to_vec, vec_try_with_capacity,
     wire::keymint,
     wire::AttestationIdInfo,
     Error,
@@ -31,10 +30,11 @@ use kmr_ta::device::{
 };
 use log::{error, info};
 use protobuf::{self, Message};
-use storage::{OpenMode, SecureFile, Session};
 
 #[cfg(feature = "soft_attestation_fallback")]
 mod software;
+
+mod trusty;
 
 /// Name of file holding attestation device ID information; matches the `kAttestationIdsFileName`
 /// value in `secure_storage_manager.cpp` for back-compatibility.
@@ -55,6 +55,77 @@ const MAX_CERT_CHAIN_LEN: usize = 3;
 /// Maximum number of UDS certificates
 const MAX_UDS_CERT_CHAIN_LEN: usize = 3;
 
+/// An abstract interface for a transactional secure storage session.
+///
+/// A session allows for multiple read/write/delete operations to be
+/// chained.
+trait StorageSession {
+    /// Reads the entire contents of a file.
+    ///
+    /// Returns `Ok(None)` if the file does not exist.
+    /// Returns `Err` for other I/O errors.
+    fn read_all(&self, path: &str) -> Result<Option<Vec<u8>>, Error>;
+
+    /// Writes data to a file, creating it if it doesn't exist and
+    /// overwriting it if it does.
+    fn write_all(&self, path: &str, data: &[u8]) -> Result<(), Error>;
+
+    /// Deletes a file.
+    fn delete_file(&self, path: &str) -> Result<(), Error>;
+}
+
+/// An extension trait for `StorageSession` to add helper methods.
+trait StorageSessionExt {
+    /// Reads and parses a protobuf message from a file.
+    fn read_protobuf<M>(&self, path: &str) -> Result<M, Error>
+    where
+        M: Message + Default;
+
+    /// Serializes and writes a protobuf message to a file.
+    fn write_protobuf<M: Message>(&self, path: &str, message: &M) -> Result<(), Error>;
+
+    /// Performs a read-modify-write operation on a given protobuf file.
+    fn update_protobuf_file<M, F>(&self, path: &str, update_fn: F) -> Result<(), Error>
+    where
+        M: Message + Default,
+        F: FnOnce(&mut M) -> Result<(), Error>;
+}
+
+impl<T: ?Sized + StorageSession> StorageSessionExt for T {
+    fn read_protobuf<M>(&self, path: &str) -> Result<M, Error>
+    where
+        M: Message + Default,
+    {
+        match self.read_all(path)? {
+            Some(content) => M::parse_from_bytes(&content)
+                .map_err(|e| km_err!(UnknownError, "failed to parse protobuf: {:?}", e)),
+            None => Ok(M::default()),
+        }
+    }
+
+    fn write_protobuf<M: Message>(&self, path: &str, message: &M) -> Result<(), Error> {
+        let serialized_buffer = message
+            .write_to_bytes()
+            .map_err(|e| km_err!(UnknownError, "couldn't serialize protobuf: {:?}", e))?;
+        self.write_all(path, &serialized_buffer)
+    }
+
+    fn update_protobuf_file<M, F>(&self, path: &str, update_fn: F) -> Result<(), Error>
+    where
+        M: Message + Default,
+        F: FnOnce(&mut M) -> Result<(), Error>,
+    {
+        let mut message: M = self.read_protobuf(path)?;
+        update_fn(&mut message)?;
+        self.write_protobuf(path, &message)
+    }
+}
+
+/// Factory function to start a new storage session.
+fn new_storage_session() -> Result<Box<dyn StorageSession>, Error> {
+    Ok(Box::new(trusty::TrustyStorageSession))
+}
+
 /// Return the filename for the file holding attestation keys and certificates for the specified
 /// signing algorithm.
 fn get_key_slot_file_name(algorithm: SigningAlgorithm) -> String {
@@ -62,87 +133,7 @@ fn get_key_slot_file_name(algorithm: SigningAlgorithm) -> String {
         SigningAlgorithm::Ec => "ec",
         SigningAlgorithm::Rsa => "rsa",
     };
-    format!("{}.{}", KM_ATTESTATION_KEY_CERT_PREFIX, suffix)
-}
-
-// `session` and `secure_file` are of type `Option` because close() takes self by value, so this was
-// needed for the `Drop` implementation. The intent though is that they should always be populated
-// on a OpenSecureFile object; which is `OpenSecureFile::new` behavior.
-struct OpenSecureFile {
-    session: Option<Session>,
-    secure_file: Option<SecureFile>,
-}
-
-impl OpenSecureFile {
-    /// Opens a secure storage session and creates the requested file
-    fn new(file_name: &str) -> Result<Self, Error> {
-        let mut session = Session::new(SS_PORT, true).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "couldn't create storage session: {:?}", e)
-        })?;
-        let secure_file = session.open_file(file_name, OpenMode::Create).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "couldn't create file {}: {:?}", file_name, e)
-        })?;
-        Ok(OpenSecureFile { session: Some(session), secure_file: Some(secure_file) })
-    }
-
-    /// Writes provided data in the previously opened file
-    fn write_all(&mut self, data: &[u8]) -> Result<(), Error> {
-        // Even though we are handling the case when secure_file and session are None, this is not
-        // expected; if an OpenSecureFile object exists its `secure_file` and `session` elements
-        // shall be populated.
-        let session =
-            self.session.as_mut().ok_or(km_err!(UnknownError, "session shouldn't ever be None"))?;
-        let file = self
-            .secure_file
-            .as_mut()
-            .ok_or(km_err!(UnknownError, "secure_file shouldn't ever be None"))?;
-        session.write_all(file, data).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "failed to write data; received error: {:?}", e)
-        })
-    }
-
-    /// Close the session and file handlers by taking ownership and letting the value be dropped
-    #[cfg(test)]
-    fn close(self) {}
-}
-
-impl Drop for OpenSecureFile {
-    fn drop(&mut self) {
-        // Even though we are handling the case when secure_file and session are None, this is not
-        // expected; if an OpenSecureFile object exists its `secure_file` and `session` elements
-        // shall be populated.
-        if let Some(file) = self.secure_file.take() {
-            file.close();
-        }
-        if let Some(session) = self.session.take() {
-            session.close();
-        }
-    }
-}
-
-/// Creates an empty attestation IDs file
-fn create_attestation_id_file() -> Result<OpenSecureFile, Error> {
-    OpenSecureFile::new(KM_ATTESTATION_ID_FILENAME)
-}
-
-/// Creates and empty attestation key/certificates file for the given algorithm
-fn create_attestation_key_file(algorithm: SigningAlgorithm) -> Result<OpenSecureFile, Error> {
-    let file_name = get_key_slot_file_name(algorithm);
-    OpenSecureFile::new(&file_name)
-}
-
-fn write_protobuf_to_attestation_key_file(
-    algorithm: SigningAlgorithm,
-    attestation_key_data: keymaster_attributes::AttestationKey,
-) -> Result<(), Error> {
-    let serialized_buffer = attestation_key_data.write_to_bytes().map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "couldn't serialize attestationKey: {:?}", e)
-    })?;
-    let mut file = create_attestation_key_file(algorithm)?;
-    file.write_all(&serialized_buffer).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to provision attestation key file: {:?}", e)
-    })?;
-    Ok(())
+    format!("{KM_ATTESTATION_KEY_CERT_PREFIX}.{suffix}")
 }
 
 /// Unwraps a keybox wrapped key and uses it to provision the key on the device.
@@ -160,43 +151,12 @@ pub(crate) fn provision_attestation_key_file(
     algorithm: SigningAlgorithm,
     key_data: &[u8],
 ) -> Result<(), Error> {
-    let mut attestation_key = read_attestation_key_content(algorithm)?;
-    attestation_key.set_key(try_to_vec(key_data)?);
-
-    write_protobuf_to_attestation_key_file(algorithm, attestation_key)
-}
-
-/// Creates and empty UDS certificates file
-fn create_uds_cert_file() -> Result<OpenSecureFile, Error> {
-    OpenSecureFile::new(KM_RKP_UDS_CERT_FILENAME)
-}
-
-/// Delete the existing UDS certificates file
-fn delete_uds_cert_file() -> Result<(), Error> {
-    let mut session = Session::new(SS_PORT, true).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
-    })?;
-    session.remove(KM_RKP_UDS_CERT_FILENAME).map_err(|e| {
-        km_err!(
-            SecureHwCommunicationFailed,
-            "failed to delete {:?}: {:?}",
-            KM_RKP_UDS_CERT_FILENAME,
-            e
-        )
-    })?;
-    Ok(())
-}
-
-fn write_protobuf_to_uds_cert_file(uds_cert_pb: UdsCerts) -> Result<(), Error> {
-    let serialized_buffer = uds_cert_pb.write_to_bytes().map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "couldn't serialize UdsCerts: {:?}", e)
-    })?;
-
-    let mut file = create_uds_cert_file()?;
-    file.write_all(&serialized_buffer).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to provision UdsCerts file: {:?}", e)
-    })?;
-    Ok(())
+    let file_name = get_key_slot_file_name(algorithm);
+    let session = new_storage_session()?;
+    session.update_protobuf_file(&file_name, |key: &mut AttestationKey| {
+        key.set_key(try_to_vec(key_data)?);
+        Ok(())
+    })
 }
 
 /// Tries to read the file containing the UdsCerts and append a cert on it.
@@ -210,22 +170,21 @@ pub(crate) fn append_uds_cert_chain(cert_data: &[u8]) -> Result<(), Error> {
             MAX_CERT_SIZE
         ));
     }
-
-    let mut uds_cert_pb = read_uds_cert_content()?;
-    let cert_chain_len = uds_cert_pb.get_certs().len();
-    if cert_chain_len >= MAX_UDS_CERT_CHAIN_LEN {
-        return Err(km_err!(
-            InvalidArgument,
-            "cannot accept more certificates, {} already provisioned",
-            cert_chain_len
-        ));
-    }
-
-    let mut cert = keymaster_attributes::AttestationCert::new();
-    cert.set_content(try_to_vec(cert_data)?);
-    uds_cert_pb.mut_certs().push(cert);
-
-    write_protobuf_to_uds_cert_file(uds_cert_pb)
+    let session = new_storage_session()?;
+    session.update_protobuf_file(KM_RKP_UDS_CERT_FILENAME, |uds_cert_pb: &mut UdsCerts| {
+        let cert_chain_len = uds_cert_pb.get_certs().len();
+        if cert_chain_len >= MAX_UDS_CERT_CHAIN_LEN {
+            return Err(km_err!(
+                InvalidArgument,
+                "cannot accept more certificates, {} already provisioned",
+                cert_chain_len
+            ));
+        }
+        let mut cert = keymaster_attributes::AttestationCert::new();
+        cert.set_content(try_to_vec(cert_data)?);
+        uds_cert_pb.mut_certs().push(cert);
+        Ok(())
+    })
 }
 
 /// Tries to read the file containing the attestation key and certificates and adds a certificate to
@@ -238,7 +197,6 @@ pub(crate) fn append_attestation_cert_chain(
     if cert_data.is_empty() {
         return Err(km_err!(InvalidInputLength, "received a certificate of length 0"));
     }
-
     if cert_data.len() > MAX_CERT_SIZE {
         return Err(km_err!(
             InvalidArgument,
@@ -247,41 +205,40 @@ pub(crate) fn append_attestation_cert_chain(
             MAX_CERT_SIZE
         ));
     }
-
-    let mut attestation_key_data = read_attestation_key_content(algorithm)?;
-    let cert_chain_len = attestation_key_data.get_certs().len();
-
-    if cert_chain_len >= MAX_CERT_CHAIN_LEN {
-        return Err(km_err!(
-            InvalidArgument,
-            "cannot accept more certificates, {} already provisioned",
-            cert_chain_len
-        ));
-    }
-
-    let mut cert = keymaster_attributes::AttestationCert::new();
-    cert.set_content(try_to_vec(cert_data)?);
-    attestation_key_data.mut_certs().push(cert);
-
-    write_protobuf_to_attestation_key_file(algorithm, attestation_key_data)
+    let file_name = get_key_slot_file_name(algorithm);
+    let session = new_storage_session()?;
+    session.update_protobuf_file(&file_name, |key: &mut AttestationKey| {
+        let cert_chain_len = key.get_certs().len();
+        if cert_chain_len >= MAX_CERT_CHAIN_LEN {
+            return Err(km_err!(
+                InvalidArgument,
+                "cannot accept more certificates, {} already provisioned",
+                cert_chain_len
+            ));
+        }
+        let mut cert = keymaster_attributes::AttestationCert::new();
+        cert.set_content(try_to_vec(cert_data)?);
+        key.mut_certs().push(cert);
+        Ok(())
+    })
 }
 
 /// Tries to read the file containing the UdsCert. It's fine if that file is clear, or will try to
 /// delete it. After this call, all "read" operation will get a default <UdsCerts> object.
 pub(crate) fn maybe_delete_uds_cert_chain() -> Result<(), Error> {
-    let mut uds_cert_pb = read_uds_cert_content()?;
+    let session = new_storage_session()?;
+    let mut uds_cert_pb: UdsCerts = session.read_protobuf(KM_RKP_UDS_CERT_FILENAME)?;
     if uds_cert_pb.get_certs().is_empty() {
         // No certs found, nothing to delete.
         return Ok(());
     }
-    delete_uds_cert_file()?;
-    uds_cert_pb = read_uds_cert_content()?;
+    session.delete_file(KM_RKP_UDS_CERT_FILENAME)?;
+    uds_cert_pb = session.read_protobuf(KM_RKP_UDS_CERT_FILENAME)?;
     let cert_chain_len = uds_cert_pb.get_certs().len();
     if cert_chain_len != 0 {
         return Err(km_err!(
             UnknownError,
-            "couldn't delete all certificates, found {}",
-            cert_chain_len
+            "couldn't delete all certificates, found {cert_chain_len}"
         ));
     }
     Ok(())
@@ -289,22 +246,20 @@ pub(crate) fn maybe_delete_uds_cert_chain() -> Result<(), Error> {
 
 /// Tries to read the file containing the attestation key delete only the certificate section.
 pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Result<(), Error> {
-    let mut attestation_key_data = read_attestation_key_content(algorithm)?;
-    if attestation_key_data.get_certs().is_empty() {
-        // No certs found, nothing to delete.
-        return Ok(());
-    }
-    attestation_key_data.clear_certs();
-    write_protobuf_to_attestation_key_file(algorithm, attestation_key_data)?;
+    let session = new_storage_session()?;
+    let file_name = get_key_slot_file_name(algorithm);
+    session.update_protobuf_file(&file_name, |key: &mut AttestationKey| {
+        key.clear_certs();
+        Ok(())
+    })?;
     // Checking that the certificates were indeed deleted
-    let attestation_key_data = read_attestation_key_content(algorithm)?;
+    let attestation_key_data: AttestationKey = session.read_protobuf(&file_name)?;
     let cert_chain_len = attestation_key_data.get_certs().len();
     if cert_chain_len != 0 {
-        error!("Couldn't delete all certificates, found {}", cert_chain_len);
+        error!("Couldn't delete all certificates, found {cert_chain_len}");
         return Err(km_err!(
             UnknownError,
-            "couldn't delete all certificates, found {}",
-            cert_chain_len
+            "couldn't delete all certificates, found {cert_chain_len}"
         ));
     }
     Ok(())
@@ -323,8 +278,6 @@ pub(crate) fn provision_attestation_id_file(
     model: &[u8],
     maybe_imei2: Option<&[u8]>,
 ) -> Result<(), Error> {
-    let mut file = create_attestation_id_file()?;
-
     let mut attestation_ids = keymaster_attributes::AttestationIds::new();
 
     if !brand.is_empty() {
@@ -357,75 +310,22 @@ pub(crate) fn provision_attestation_id_file(
         }
         _ => (),
     }
-
-    let serialized_buffer = attestation_ids.write_to_bytes().map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "couldn't serialize attestationIds: {:?}", e)
-    })?;
-
-    file.write_all(&serialized_buffer).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to provision attestation IDs file: {:?}", e)
-    })?;
-
-    Ok(())
+    let session = new_storage_session()?;
+    session.write_protobuf(KM_ATTESTATION_ID_FILENAME, &attestation_ids)
 }
 
 /// Delete all attestation IDs from secure storage.
 pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
-    let mut session = Session::new(SS_PORT, true).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
-    })?;
-    session.remove(KM_ATTESTATION_ID_FILENAME).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to delete attestation IDs file: {:?}", e)
-    })?;
-    Ok(())
-}
-
-/// Return the contents of the specified file in secure storage.
-fn get_file_contents(file_name: &str) -> Result<Option<Vec<u8>>, Error> {
-    let mut session = Session::new(SS_PORT, true).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
-    })?;
-    // Distinguishing between file not found and other errors, so we can match c++ behavior when
-    // retrieving attestation IDs on unprovisioned devices.
-    let file = match session.open_file(file_name, OpenMode::Open) {
-        Ok(file) => file,
-        Err(storage::Error::Code(trusty_sys::Error::NotFound)) => {
-            info!("{file_name:?} NotFound");
-            return Ok(None);
-        }
-        Err(e) => {
-            return Err(km_err!(
-                SecureHwCommunicationFailed,
-                "failed to open '{}': {:?}",
-                file_name,
-                e
-            ));
-        }
-    };
-    let size = session.get_size(&file).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to get size for '{}': {:?}", file_name, e)
-    })?;
-    let mut buffer = vec_try![0; size]?;
-    let content = session.read_all(&file, buffer.as_mut_slice()).map_err(|e| {
-        km_err!(SecureHwCommunicationFailed, "failed to read '{}': {:?}", file_name, e)
-    })?;
-    let total_size = content.len();
-    buffer.resize(total_size, 0);
-    Ok(Some(buffer))
+    new_storage_session()?.delete_file(KM_ATTESTATION_ID_FILENAME)
 }
 
 /// Retrieve the attestation ID information from secure storage.
 pub(crate) fn read_attestation_ids() -> Result<AttestationIdInfo, Error> {
+    let session = new_storage_session()?;
     // Retrieving attestation IDs from file. If the file is not found (device not provisioned) we
     // will return an empty AttestationIdInfo info to match the c++ code behavior
-    let content = match get_file_contents(KM_ATTESTATION_ID_FILENAME) {
-        Ok(Some(file_contents)) => file_contents,
-        Ok(None) => return Ok(AttestationIdInfo::default()),
-        Err(e) => return Err(e),
-    };
     let mut attestation_ids_pb: keymaster_attributes::AttestationIds =
-        Message::parse_from_bytes(content.as_slice())
-            .map_err(|e| km_err!(UnknownError, "failed to parse attestation IDs proto: {:?}", e))?;
+        session.read_protobuf(KM_ATTESTATION_ID_FILENAME)?;
 
     let brand = attestation_ids_pb.take_brand();
     let device = attestation_ids_pb.take_device();
@@ -450,34 +350,10 @@ pub(crate) fn read_attestation_ids() -> Result<AttestationIdInfo, Error> {
     Ok(AttestationIdInfo { brand, device, product, serial, imei, imei2, meid, manufacturer, model })
 }
 
-/// Retrieve that attestation key information for the specified signing algorithm.
-/// Returns an empty protobuf when file is not found to match c++ behavior
-fn read_attestation_key_content(
-    key_type: SigningAlgorithm,
-) -> Result<keymaster_attributes::AttestationKey, Error> {
-    let file_name = get_key_slot_file_name(key_type);
-    let pb = match get_file_contents(&file_name)? {
-        Some(content) => Message::parse_from_bytes(content.as_slice())
-            .map_err(|e| km_err!(UnknownError, "failed to parse attestation key proto: {:?}", e))?,
-        None => keymaster_attributes::AttestationKey::new(),
-    };
-    Ok(pb)
-}
-
-/// Retrieve that Uds certificate information
-/// Returns an empty protobuf when file is not found to match c++ behavior
-fn read_uds_cert_content() -> Result<UdsCerts, Error> {
-    let uds_cert_file_pb = match get_file_contents(KM_RKP_UDS_CERT_FILENAME)? {
-        Some(content) => Message::parse_from_bytes(&content)
-            .map_err(|e| km_err!(UnknownError, "failed to parse UdsCerts proto: {:?}", e))?,
-        None => UdsCerts::new(),
-    };
-    Ok(uds_cert_file_pb)
-}
-
 /// Retrieve the UdsCerts from the file in secure storage.
 pub(crate) fn read_uds_cert() -> Result<Vec<keymint::Certificate>, Error> {
-    let mut uds_certs_pb: UdsCerts = read_uds_cert_content()?;
+    let session = new_storage_session()?;
+    let mut uds_certs_pb: UdsCerts = session.read_protobuf(KM_RKP_UDS_CERT_FILENAME)?;
 
     let certs = uds_certs_pb.take_certs();
     let num_certs = certs.len();
@@ -498,7 +374,7 @@ fn import_ec_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
     match crypto::ec::import_sec1_private_key(key_buffer) {
         Ok(key_material) => Ok(key_material),
         Err(e) => {
-            info!("couldn't parse as sec1 ECPrivateKey, will try as PKCS#8. Error {:?}", e);
+            info!("couldn't parse as sec1 ECPrivateKey, will try as PKCS#8. Error {e:?}");
             crypto::ec::import_pkcs8_key(key_buffer)
         }
     }
@@ -510,7 +386,7 @@ fn import_rsa_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
     match crypto::rsa::import_pkcs1_key(key_buffer) {
         Ok((key_material, _, _)) => Ok(key_material),
         Err(e) => {
-            info!("couldn't parse PKCS#1 RSA key, will try as PKCS#8. Error {:?}", e);
+            info!("couldn't parse PKCS#1 RSA key, will try as PKCS#8. Error {e:?}");
             let (key_material, _, _) = crypto::rsa::import_pkcs8_key(key_buffer)?;
             Ok(key_material)
         }
@@ -519,8 +395,9 @@ fn import_rsa_key(key_buffer: &[u8]) -> Result<KeyMaterial, Error> {
 
 /// Retrieve the specified attestation key from the file in secure storage.
 pub(crate) fn read_attestation_key(key_type: SigningKeyType) -> Result<KeyMaterial, Error> {
-    let mut attestation_key_pb: keymaster_attributes::AttestationKey =
-        read_attestation_key_content(key_type.algo_hint)?;
+    let session = new_storage_session()?;
+    let file_name = get_key_slot_file_name(key_type.algo_hint);
+    let mut attestation_key_pb: AttestationKey = session.read_protobuf(&file_name)?;
 
     if !(attestation_key_pb.has_key()) {
         return Err(km_err!(UnknownError, "attestation Key file found but it had no key"));
@@ -534,15 +411,15 @@ pub(crate) fn read_attestation_key(key_type: SigningKeyType) -> Result<KeyMateri
 }
 
 pub(crate) fn get_cert_chain(key_type: SigningKeyType) -> Result<Vec<keymint::Certificate>, Error> {
-    let mut attestation_certs_pb: keymaster_attributes::AttestationKey =
-        read_attestation_key_content(key_type.algo_hint)?;
+    let session = new_storage_session()?;
+    let file_name = get_key_slot_file_name(key_type.algo_hint);
+    let mut attestation_certs_pb: AttestationKey = session.read_protobuf(&file_name)?;
     let certs = attestation_certs_pb.take_certs();
 
-    let num_certs = certs.len();
-    if num_certs == 0 {
+    if certs.is_empty() {
         return Err(km_err!(UnknownError, "attestation Key file found but it had no certs"));
     }
-    let mut certificates = vec_try_with_capacity!(num_certs)?;
+    let mut certificates = vec_try_with_capacity!(certs.len())?;
     for mut cert in certs {
         let certificate = keymint::Certificate { encoded_certificate: cert.take_content() };
         certificates.push(certificate);
@@ -574,7 +451,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
         let result = read_attestation_key(key_type);
         #[cfg(feature = "soft_attestation_fallback")]
         if let Err(e) = result {
-            info!("failed to read attestation key ({:?}), fall back to test key", e);
+            info!("failed to read attestation key ({e:?}), fall back to test key");
             let fake = software::CertSignInfo::new();
             return fake.signing_key(key_type);
         }
@@ -585,7 +462,7 @@ impl RetrieveCertSigningInfo for CertSignInfo {
         let result = get_cert_chain(key_type);
         #[cfg(feature = "soft_attestation_fallback")]
         if let Err(e) = result {
-            info!("failed to read attestation chain ({:?}), fall back to test chain", e);
+            info!("failed to read attestation chain ({e:?}), fall back to test chain");
             let fake = software::CertSignInfo::new();
             return fake.cert_chain(key_type);
         }
@@ -620,29 +497,42 @@ mod tests {
 
     fn delete_key_file(algorithm: SigningAlgorithm) {
         let file_name = get_key_slot_file_name(algorithm);
-        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
-        session.remove(&file_name).expect("Couldn't delete attestation file.");
+        new_storage_session()
+            .unwrap()
+            .delete_file(&file_name)
+            .expect("Couldn't delete attestation file.");
     }
 
     fn check_key_file_exists(algorithm: SigningAlgorithm) -> bool {
-        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
         let file_name = get_key_slot_file_name(algorithm);
-        session.open_file(&file_name, OpenMode::Open).is_ok()
+        new_storage_session()
+            .unwrap()
+            .read_all(&file_name)
+            .expect("Couldn't open attestation file.")
+            .is_some()
     }
 
     fn check_uds_certs_file_exists() -> bool {
-        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
-        session.open_file(KM_RKP_UDS_CERT_FILENAME, OpenMode::Open).is_ok()
+        new_storage_session()
+            .unwrap()
+            .read_all(KM_RKP_UDS_CERT_FILENAME)
+            .expect("Couldn't open UdsCerts file.")
+            .is_some()
     }
 
     fn delete_attestation_id_file() {
-        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
-        session.remove(KM_ATTESTATION_ID_FILENAME).expect("Couldn't delete attestation IDs file.");
+        new_storage_session()
+            .unwrap()
+            .delete_file(KM_ATTESTATION_ID_FILENAME)
+            .expect("Couldn't delete attestation IDs file.")
     }
 
     fn check_attestation_id_file_exists() -> bool {
-        let mut session = Session::new(SS_PORT, true).expect("Couldn't connect to storage");
-        session.open_file(KM_ATTESTATION_ID_FILENAME, OpenMode::Open).is_ok()
+        new_storage_session()
+            .unwrap()
+            .read_all(KM_ATTESTATION_ID_FILENAME)
+            .expect("Couldn't open attestation IDs file.")
+            .is_some()
     }
 
     fn compare_attestation_ids(lhs: &AttestationIdInfo, rhs: &AttestationIdInfo) {
@@ -658,9 +548,7 @@ mod tests {
     }
 
     fn read_certificates_test(algorithm: SigningAlgorithm) {
-        let mut file =
-            create_attestation_key_file(algorithm).expect("Couldn't create attestation key file");
-        let mut key_cert = keymaster_attributes::AttestationKey::new();
+        let mut key_cert = AttestationKey::new();
         let certs_data = [[b'a'; 2048], [b'\0'; 2048], [b'c'; 2048]];
 
         let mut certs = protobuf::RepeatedField::<keymaster_attributes::AttestationCert>::new();
@@ -674,9 +562,9 @@ mod tests {
         key_cert.set_certs(certs);
 
         let serialized_buffer = key_cert.write_to_bytes().expect("Couldn't serialize certs");
-
-        file.write_all(&serialized_buffer).unwrap();
-        file.close();
+        let file_name = get_key_slot_file_name(algorithm);
+        let session = new_storage_session().unwrap();
+        session.write_all(&file_name, &serialized_buffer).unwrap();
 
         let key_type = SigningKeyType { which: SigningKey::Batch, algo_hint: algorithm };
         let certs = get_cert_chain(key_type).expect("Couldn't get certificates from storage");
@@ -695,10 +583,7 @@ mod tests {
             raw_protobuf.extend_from_slice(cert_data);
         }
 
-        let mut file =
-            create_attestation_key_file(algorithm).expect("Couldn't create attestation key file");
-        file.write_all(&raw_protobuf).unwrap();
-        file.close();
+        session.write_all(&file_name, &raw_protobuf).unwrap();
 
         let certs_comp = get_cert_chain(key_type).expect("Couldn't get certificates from storage");
 
@@ -797,10 +682,9 @@ mod tests {
         raw_protobuf.extend_from_slice(&key_header);
         raw_protobuf.extend_from_slice(&test_key);
 
-        let mut file =
-            create_attestation_key_file(algorithm).expect("Couldn't create attestation key file");
-        file.write_all(&raw_protobuf).unwrap();
-        file.close();
+        let file_name = get_key_slot_file_name(algorithm);
+        let session = new_storage_session().unwrap();
+        session.write_all(&file_name, &raw_protobuf).unwrap();
 
         let att_key_comp = read_attestation_key(key_type).expect("Couldn't read key from storage");
 
@@ -955,8 +839,9 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn provision_uds_certs_works() {
+        let session = new_storage_session().unwrap();
         if check_uds_certs_file_exists() {
-            delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+            session.delete_file(KM_RKP_UDS_CERT_FILENAME).expect("Couldn't delete UdsCerts file");
         }
         let cert1 = [b'a'; 500].as_slice();
         let cert2 = [b'b'; 500].as_slice();
@@ -975,14 +860,17 @@ mod tests {
             expect_eq!(certs[i], read_uds_certs[i].encoded_certificate, "Uds Certs didn't match");
         }
 
-        delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+        session.delete_file(KM_RKP_UDS_CERT_FILENAME).expect("Couldn't delete UdsCerts file");
     }
 
     // This test should be run manually as it writes to storage.
     // #[test]
     fn clear_uds_certs_works() {
         if check_uds_certs_file_exists() {
-            delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+            new_storage_session()
+                .unwrap()
+                .delete_file(KM_RKP_UDS_CERT_FILENAME)
+                .expect("Couldn't delete UdsCerts file");
         }
         let cert = [b'a'; 500].as_slice();
         append_uds_cert_chain(cert).expect("Couldn't provision certificate");
@@ -997,8 +885,9 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn get_clear_uds_certs_after_delete_works() {
+        let session = new_storage_session().unwrap();
         if check_uds_certs_file_exists() {
-            delete_uds_cert_file().expect("Couldn't delete UdsCerts file");
+            session.delete_file(KM_RKP_UDS_CERT_FILENAME).expect("Couldn't delete UdsCerts file");
         }
         let cert = [b'a'; 500].as_slice();
         append_uds_cert_chain(cert).expect("Couldn't provision certificate");
@@ -1007,8 +896,9 @@ mod tests {
 
         maybe_delete_uds_cert_chain().expect("couldn't delete UdsCerts file");
 
-        let expected_clear_uds_cert =
-            read_uds_cert_content().expect("Couldn't get a default UdsCerts objec");
+        let expected_clear_uds_cert: UdsCerts = session
+            .read_protobuf(KM_RKP_UDS_CERT_FILENAME)
+            .expect("Couldn't get a default UdsCerts objec");
         expect_eq!(expected_clear_uds_cert.certs.len(), 0, "Not a clear UdsCerts object");
     }
 
@@ -1035,7 +925,7 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn single_attestation_id_field() {
-        let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
+        let session = new_storage_session().unwrap();
 
         let mut attestation_ids = keymaster_attributes::AttestationIds::new();
         let brand = b"new brand";
@@ -1045,8 +935,7 @@ mod tests {
         let serialized_buffer =
             attestation_ids.write_to_bytes().expect("Couldn't serialize attestationIds");
 
-        file.write_all(&serialized_buffer).unwrap();
-        file.close();
+        session.write_all(KM_ATTESTATION_ID_FILENAME, &serialized_buffer).unwrap();
 
         let attestation_ids_info =
             read_attestation_ids().expect("Couldn't read attestation IDs from storage");
@@ -1071,9 +960,7 @@ mod tests {
         // Now using a raw protobuf
         let raw_protobuf = [10, 9, 110, 101, 119, 32, 98, 114, 97, 110, 100];
 
-        let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
-        file.write_all(&raw_protobuf).unwrap();
-        file.close();
+        session.write_all(KM_ATTESTATION_ID_FILENAME, &raw_protobuf).unwrap();
 
         let attestation_ids_comp = read_attestation_ids()
             .expect("Couldn't read comparison set of attestation IDs from storage");
@@ -1192,7 +1079,6 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn all_attestation_id_fields() {
-        let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
         let mut attestation_ids = keymaster_attributes::AttestationIds::new();
         let brand = b"unknown brand";
         let device = b"my brand new device";
@@ -1217,8 +1103,8 @@ mod tests {
         let serialized_buffer =
             attestation_ids.write_to_bytes().expect("Couldn't serialize attestationIds");
 
-        file.write_all(&serialized_buffer).unwrap();
-        file.close();
+        let session = new_storage_session().unwrap();
+        session.write_all(KM_ATTESTATION_ID_FILENAME, &serialized_buffer).unwrap();
 
         let attestation_ids_info =
             read_attestation_ids().expect("Couldn't read attestation IDs from storage");
@@ -1256,9 +1142,7 @@ mod tests {
             74, 1, 48,
         ];
 
-        let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
-        file.write_all(&raw_protobuf).unwrap();
-        file.close();
+        session.write_all(KM_ATTESTATION_ID_FILENAME, &raw_protobuf).unwrap();
 
         let attestation_ids_comp = read_attestation_ids()
             .expect("Couldn't read comparison set of attestation IDs from storage");
@@ -1276,10 +1160,11 @@ mod tests {
     // This test should be run manually as it writes to storage.
     // #[test]
     fn delete_attestation_ids_file() {
-        let mut file = create_attestation_id_file().expect("Couldn't create attestation id file");
         let raw_protobuf = [10, 9, 110, 101, 119, 32, 98, 114, 97, 110, 100];
-        file.write_all(&raw_protobuf).unwrap();
-        file.close();
+        new_storage_session()
+            .unwrap()
+            .write_all(KM_ATTESTATION_ID_FILENAME, &raw_protobuf)
+            .unwrap();
 
         expect!(check_attestation_id_file_exists(), "Couldn't create attestation IDs file");
         expect!(delete_attestation_ids().is_ok(), "Couldn't delete attestation IDs file");

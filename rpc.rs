@@ -18,34 +18,50 @@
 
 use crate::secure_storage_manager;
 use hwbcc::{get_bcc, sign_data, HwBccMode, SigningAlgorithm, HWBCC_MAX_RESP_PAYLOAD_LENGTH};
-use hwkey::{Hwkey, KdfVersion};
-use kmr_common::{crypto, rpc_err, vec_try, Error};
+use kmr_common::{crypto, rpc_err, Error};
 use kmr_ta::device::{
     CsrSigningAlgorithm, DiceInfo, PubDiceArtifacts, RetrieveRpcArtifacts, RpcV2Req,
 };
 use kmr_ta::rkp::serialize_cbor;
 use kmr_wire::{cbor::value::Value, rpc};
 
-// This matches the value of kMasterKeyDerivationData in
-// trusty/user/app/keymaster/trusty_remote_provisioning_context.cpp
-const HBK_KEY_DERIVATION_DATA: &[u8] = b"RemoteKeyProvisioningMasterKey";
-
 // SignerName is a string identifier that indicates both the signing authority
 // as well as the format of the UdsCertChain
 const SIGNER_NAME: &str = "GSMIRkpSecp384r1";
 
-pub struct TrustyRpc;
+pub struct TrustyRpc {
+    /// A randomly generated, ephemeral key for HMAC operations.
+    /// When KeyMint is running in a VM, this key is generated once upon instantiation
+    /// (usually once per-boot).
+    #[cfg_attr(not(feature = "security_vm_km_w_trusted_hal"), allow(dead_code))]
+    ephemeral_hmac_key: [u8; 32],
+}
+
+impl TrustyRpc {
+    pub fn new(rng: &mut dyn crypto::Rng) -> Self {
+        let mut ephemeral_hmac_key = [0u8; 32];
+        rng.fill_bytes(&mut ephemeral_hmac_key);
+        Self { ephemeral_hmac_key }
+    }
+}
 
 impl RetrieveRpcArtifacts for TrustyRpc {
+    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
     fn derive_bytes_from_hbk(
         &self,
         hkdf: &dyn crypto::Hkdf,
         context: &[u8],
         output_len: usize,
     ) -> Result<Vec<u8>, Error> {
+        use hwkey::{Hwkey, KdfVersion};
+
+        /// This matches the value of kMasterKeyDerivationData in
+        /// trusty/user/app/keymaster/trusty_remote_provisioning_context.cpp
+        const HBK_KEY_DERIVATION_DATA: &[u8] = b"RemoteKeyProvisioningMasterKey";
+
         let hwkey_session =
             Hwkey::open().map_err(|e| rpc_err!(Failed, "failed to connect to Hwkey: {:?}", e))?;
-        let mut key_buf = vec_try![0u8; output_len]?;
+        let mut key_buf = kmr_common::vec_try![0u8; output_len]?;
         hwkey_session
             .derive_key_req()
             .unique_key()
@@ -53,6 +69,30 @@ impl RetrieveRpcArtifacts for TrustyRpc {
             .derive(HBK_KEY_DERIVATION_DATA, key_buf.as_mut_slice())
             .map_err(|e| rpc_err!(Failed, "failed to derive hardware backed key: {:?}", e))?;
         hkdf.hkdf(&[], &key_buf, context, output_len)
+    }
+
+    #[cfg(feature = "security_vm_km_w_trusted_hal")]
+    fn derive_bytes_from_hbk(
+        &self,
+        _hkdf: &dyn crypto::Hkdf,
+        _context: &[u8],
+        _output_len: usize,
+    ) -> Result<Vec<u8>, Error> {
+        Err(rpc_err!(
+            Failed,
+            "HBK is not needed when KeyMint runs in VM; \
+        See b/450507881 for more details."
+        ))
+    }
+
+    #[cfg(feature = "security_vm_km_w_trusted_hal")]
+    fn compute_hmac_sha256(
+        &self,
+        hmac: &dyn crypto::Hmac,
+        _hkdf: &dyn crypto::Hkdf,
+        input: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        crypto::hmac_sha256(hmac, &self.ephemeral_hmac_key, input)
     }
 
     fn get_dice_info<'a>(&self, _test_mode: rpc::TestMode) -> Result<DiceInfo, Error> {
@@ -73,7 +113,7 @@ impl RetrieveRpcArtifacts for TrustyRpc {
                 )]))
             }
             Err(err) => {
-                log::warn!("Failed to read UDS certificates: {:?}", err);
+                log::warn!("Failed to read UDS certificates: {err:?}");
                 serialize_cbor(&Value::Map(Vec::new()))
             }
         }?;

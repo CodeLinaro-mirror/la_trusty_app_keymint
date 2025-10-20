@@ -23,11 +23,7 @@ use keymint::{
 #[cfg(feature = "with_hwwsk_support")]
 use keymint::{TrustyAes, TrustyStorageKeyWrapper};
 
-use kmr_common::crypto;
-use kmr_crypto_boring::{
-    aes::BoringAes, aes_cmac::BoringAesCmac, des::BoringDes, ec::BoringEc, eq::BoringEq,
-    hmac::BoringHmac, rsa::BoringRsa, sha256::BoringSha256,
-};
+use kmr_crypto_boring::{aes::BoringAes, hmac::BoringHmac};
 use kmr_ta::{HardwareInfo, RpcInfo, RpcInfoV3};
 use log::debug;
 
@@ -63,27 +59,17 @@ fn main() {
 
     let rng = TrustyRng::default();
     let clock = TrustyMonotonicClock;
+    let mut imp = kmr_crypto_boring::implementation(Box::new(rng), Box::new(clock));
+
     #[cfg(feature = "with_hwwsk_support")]
-    let aes = TrustyAes::default();
-    #[cfg(not(feature = "with_hwwsk_support"))]
-    let aes = BoringAes;
-    let imp = crypto::Implementation {
-        rng: Box::new(rng),
-        clock: Some(Box::new(clock)),
-        compare: Box::new(BoringEq),
-        aes: Box::new(aes),
-        des: Box::new(BoringDes),
-        hmac: Box::new(BoringHmac),
-        rsa: Box::<BoringRsa>::default(),
-        ec: Box::<BoringEc>::default(),
-        ckdf: Box::new(BoringAesCmac),
-        hkdf: Box::new(BoringHmac),
-        sha256: Box::new(BoringSha256),
-    };
+    {
+        imp.aes = Box::new(TrustyAes::default());
+    }
+
     #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
     let sdd_mgr = keymint::TrustySecureDeletionSecretManager::new();
     #[cfg(feature = "security_vm_km_w_trusted_hal")]
-    let sdd_mgr = keymint::VmSecureDeletionSecretManager::default();
+    let sdd_mgr = keymint::security_vm::VmSecureDeletionSecretManager::default();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
     let legacy_sdd_mgr = shared_sdd_mgr.clone();
     let legacy_key = keymint::TrustyLegacyKeyBlobHandler {
@@ -93,11 +79,17 @@ fn main() {
         keys: Box::new(TrustyKeys),
     };
     let dev = kmr_ta::device::Implementation {
+        #[cfg(feature = "security_vm_km_w_trusted_hal")]
+        keys: Box::new(
+            keymint::security_vm::VmRetrieveKeyMaterial::new()
+                .expect("failed to create VmRetrieveKeyMaterial"),
+        ),
+        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         keys: Box::new(TrustyKeys),
         sign_info: Some(Box::new(CertSignInfo)),
-        #[cfg(feature = "vm_nonsecure")]
+        #[cfg(feature = "vm_provisioning_via_hal")]
         attest_ids: None,
-        #[cfg(not(feature = "vm_nonsecure"))]
+        #[cfg(not(feature = "vm_provisioning_via_hal"))]
         attest_ids: Some(Box::new(keymint::AttestationIds)),
         sdd_mgr: Some(Box::new(shared_sdd_mgr)),
         bootloader: Box::new(kmr_ta::device::BootloaderDone),
@@ -107,7 +99,15 @@ fn main() {
         sk_wrapper: None,
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
-        rpc: Box::new(TrustyRpc),
+        rpc: Box::new(TrustyRpc::new(&mut TrustyRng::default())),
+        #[cfg(feature = "security_vm_km_w_trusted_hal")]
+        frp_secret_storage: Some(Box::new(keymint::security_vm::VmFrpSecretStorage)),
+        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+        frp_secret_storage: Some(Box::new(keymint::TrustyFrpSecretStorage)),
+        #[cfg(feature = "security_vm_km_w_trusted_hal")]
+        frp_data_storage: Some(Box::new(keymint::security_vm::VmFrpDataStorage)),
+        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+        frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("handle_port_connections returned an error");
