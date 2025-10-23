@@ -66,6 +66,7 @@ MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	trusty/user/app/sample/hwcryptohal/aidl/rust  \
 	trusty/user/base/interface/commservice/aidl \
+	trusty/user/base/interface/provisioning/aidl \
 	trusty/user/base/interface/secure_storage/rust \
 	trusty/user/base/lib/service_manager/client \
 	$(call FIND_CRATE,ciborium) \
