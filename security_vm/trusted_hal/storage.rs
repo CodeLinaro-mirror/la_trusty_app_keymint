@@ -157,6 +157,15 @@ impl SecureStorage {
     }
 }
 
+/// Creates a new transactional session for the tamper-proof filesystem.
+///
+/// This is a convenience function that connects to the `ISecureStorage` service
+/// and starts a session with predefined tamper-proof properties.
+pub fn new_tamper_proof_fs_session() -> Result<Session> {
+    let storage = SecureStorage::connect()?;
+    storage.start_session(&TAMPER_PROOF_FS)
+}
+
 /// A transactional session for secure storage operations.
 ///
 /// This struct uses the RAII pattern as a safety guardrail. If a session with pending
@@ -190,6 +199,31 @@ impl Session {
     pub fn delete_file(&self, path: &str) -> Result<()> {
         self.is_dirty.store(true, Ordering::Relaxed);
         self.inner.deleteFile(path).map_err(|status| file_op_error_to_storage_error(status, path))
+    }
+
+    /// Lists all filenames in the given directory path.
+    ///
+    /// This method handles the pagination of the underlying `IDir` interface,
+    /// returning a complete list of all files in the directory.
+    pub fn list_files_in_dir(&self, path: &str) -> Result<Vec<String>> {
+        trace!("Listing files in directory: {path}");
+        let dir = self
+            .inner
+            .openDir(path)
+            .map_err(|status| file_op_error_to_storage_error(status, path))?;
+
+        let mut all_filenames = Vec::new();
+        loop {
+            // A maxCount of 0 signifies no limit.
+            let filenames = dir.readNextFilenames(0)?;
+            if filenames.is_empty() {
+                break;
+            }
+            all_filenames.extend(filenames);
+        }
+
+        debug!("Found {path} files in directory '{}'", all_filenames.len());
+        Ok(all_filenames)
     }
 
     /// Commits all pending changes in the session unconditionally.

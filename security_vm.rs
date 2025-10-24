@@ -17,12 +17,14 @@
 //! Regroups operations executing only in KeyMint Security VM.
 
 mod common;
+mod frp;
 mod hmac;
 mod retrieve_key_material;
 mod secret_file;
 mod secure_deletion_secret_manager;
 mod trusted_hal;
 
+pub use frp::{VmFrpDataStorage, VmFrpSecretStorage};
 pub use hmac::VmDeviceHmac;
 pub use retrieve_key_material::VmRetrieveKeyMaterial;
 pub use secure_deletion_secret_manager::VmSecureDeletionSecretManager;
