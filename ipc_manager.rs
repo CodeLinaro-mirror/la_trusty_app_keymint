@@ -365,31 +365,11 @@ impl KMLegacyService {
                 ))
             }
             TrustyPerformOpReq::SetAttestationIds(req) => {
-                secure_storage_manager::provision_attestation_id_file(
-                    &req.brand,
-                    &req.product,
-                    &req.device,
-                    &req.serial,
-                    &req.imei,
-                    &req.meid,
-                    &req.manufacturer,
-                    &req.model,
-                    None,
-                )?;
+                secure_storage_manager::provision_attestation_ids(req.into())?;
                 Ok(TrustyPerformOpRsp::SetAttestationIds(SetAttestationIdsResponse {}))
             }
             TrustyPerformOpReq::SetAttestationIdsKM3(req) => {
-                secure_storage_manager::provision_attestation_id_file(
-                    &req.base.brand,
-                    &req.base.product,
-                    &req.base.device,
-                    &req.base.serial,
-                    &req.base.imei,
-                    &req.base.meid,
-                    &req.base.manufacturer,
-                    &req.base.model,
-                    Some(&req.second_imei),
-                )?;
+                secure_storage_manager::provision_attestation_ids(req.into())?;
                 Ok(TrustyPerformOpRsp::SetAttestationIdsKM3(SetAttestationIdsKM3Response {}))
             }
             TrustyPerformOpReq::AppendUdsCertificate(req) => {
@@ -492,17 +472,7 @@ impl KMSecureService {
                 }))
             }
             TrustyPerformSecureOpReq::SetAttestationIds(req) => {
-                secure_storage_manager::provision_attestation_id_file(
-                    &req.brand,
-                    &req.product,
-                    &req.device,
-                    &req.serial,
-                    &req.imei,
-                    &req.meid,
-                    &req.manufacturer,
-                    &req.model,
-                    None,
-                )?;
+                secure_storage_manager::provision_attestation_ids(req.into())?;
                 Ok(TrustyPerformSecureOpRsp::SetAttestationIds(SetAttestationIdsResponse {}))
             }
         }
@@ -583,7 +553,7 @@ fn keymint_ta(
     dev: kmr_ta::device::Implementation,
 ) -> KeyMintTa {
     let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
-    ta.set_device_hmac(alloc::boxed::Box::new(crate::security_vm::VmDeviceHmac));
+    ta.set_device_hmac(alloc::boxed::Box::new(crate::security_vm::VmDeviceHmac::default()));
     ta
 }
 
