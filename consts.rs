@@ -67,9 +67,12 @@ pub mod secure_deletion_secret {
         BLOCK_SIZE >= FACTORY_RESET_SECRET_SIZE,
         "BLOCK_SIZE should be bigger than FACTORY_RESET_SECRET_SIZE"
     );
-    const _: () = assert!((BLOCK_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
     const _: () =
-        assert!((FACTORY_RESET_SECRET_SIZE % SECRET_SIZE) == 0, "Broke find_empty_slot assumption");
+        assert!(BLOCK_SIZE.is_multiple_of(SECRET_SIZE), "Broke find_empty_slot assumption");
+    const _: () = assert!(
+        FACTORY_RESET_SECRET_SIZE.is_multiple_of(SECRET_SIZE),
+        "Broke find_empty_slot assumption"
+    );
 
     /// Returns the max secret file size in bytes.
     pub(crate) const fn max_secret_file_size(is_upgrade: bool) -> usize {
