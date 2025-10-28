@@ -296,6 +296,7 @@ impl TrustyLegacyKeyBlobHandler {
                     }
                 }
             }
+            algo => return Err(km_err!(InvalidKeyBlob, "unrecognized algorithm {algo:?}")),
         };
 
         Ok(keyblob::PlaintextKeyBlob { characteristics, key_material })
