@@ -55,6 +55,6 @@ impl StorageSession for VmStorageSession {
     }
 
     fn commit(self: Box<Self>) -> KmResult<()> {
-        Ok(self.session.commit()?)
+        Ok(self.session.close()?)
     }
 }

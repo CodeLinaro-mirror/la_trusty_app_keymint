@@ -170,7 +170,7 @@ pub fn new_tamper_proof_fs_session() -> Result<Session> {
 ///
 /// This struct uses the RAII pattern as a safety guardrail. If a session with pending
 /// changes is dropped without being committed, the transaction is aborted and a warning is
-/// logged. To persist changes, you must explicitly call `.commit()` or `.commit_if_dirty()`
+/// logged. To persist changes, you must explicitly call `.close()` or `.commit_if_dirty()`
 #[derive(Debug)]
 #[must_use = "session changes are aborted if not explicitly committed"]
 pub struct Session {
@@ -232,7 +232,7 @@ impl Session {
     ///
     /// TODO(b/433726493): Investigate using `stageChangesForCommitOnAbUpdateComplete` for commit.
     /// The API allows staging changes during an A/B update, which is safer than a direct commit.
-    pub fn commit(self) -> Result<()> {
+    pub fn close(self) -> Result<()> {
         debug!("Committing all changes in the current session.");
         self.inner.commitChanges()?;
         self.is_dirty.store(false, Ordering::Relaxed);
@@ -245,7 +245,7 @@ impl Session {
     pub fn commit_if_dirty(self) -> Result<()> {
         if self.is_dirty.load(Ordering::Relaxed) {
             debug!("Session is dirty, committing changes.");
-            self.commit()
+            self.close()
         } else {
             debug!("Session is clean, commit skipped.");
             Ok(())
