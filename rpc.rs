@@ -33,7 +33,6 @@ pub struct TrustyRpc {
     /// A randomly generated, ephemeral key for HMAC operations.
     /// When KeyMint is running in a VM, this key is generated once upon instantiation
     /// (usually once per-boot).
-    #[cfg_attr(not(feature = "security_vm_km_w_trusted_hal"), allow(dead_code))]
     ephemeral_hmac_key: [u8; 32],
 }
 
@@ -46,46 +45,15 @@ impl TrustyRpc {
 }
 
 impl RetrieveRpcArtifacts for TrustyRpc {
-    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
-    fn derive_bytes_from_hbk(
-        &self,
-        hkdf: &dyn crypto::Hkdf,
-        context: &[u8],
-        output_len: usize,
-    ) -> Result<Vec<u8>, Error> {
-        use hwkey::{Hwkey, KdfVersion};
-
-        /// This matches the value of kMasterKeyDerivationData in
-        /// trusty/user/app/keymaster/trusty_remote_provisioning_context.cpp
-        const HBK_KEY_DERIVATION_DATA: &[u8] = b"RemoteKeyProvisioningMasterKey";
-
-        let hwkey_session =
-            Hwkey::open().map_err(|e| rpc_err!(Failed, "failed to connect to Hwkey: {:?}", e))?;
-        let mut key_buf = kmr_common::vec_try![0u8; output_len]?;
-        hwkey_session
-            .derive_key_req()
-            .unique_key()
-            .kdf(KdfVersion::Version(1))
-            .derive(HBK_KEY_DERIVATION_DATA, key_buf.as_mut_slice())
-            .map_err(|e| rpc_err!(Failed, "failed to derive hardware backed key: {:?}", e))?;
-        hkdf.hkdf(&[], &key_buf, context, output_len)
-    }
-
-    #[cfg(feature = "security_vm_km_w_trusted_hal")]
     fn derive_bytes_from_hbk(
         &self,
         _hkdf: &dyn crypto::Hkdf,
         _context: &[u8],
         _output_len: usize,
     ) -> Result<Vec<u8>, Error> {
-        Err(rpc_err!(
-            Failed,
-            "HBK is not needed when KeyMint runs in VM; \
-        See b/450507881 for more details."
-        ))
+        Err(rpc_err!(Failed, "HBK is not needed for KeyMint; See b/450507881 for more details."))
     }
 
-    #[cfg(feature = "security_vm_km_w_trusted_hal")]
     fn compute_hmac_sha256(
         &self,
         hmac: &dyn crypto::Hmac,

@@ -67,6 +67,7 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/interface/secure_storage/rust \
 	trusty/user/base/lib/service_manager/client \
 	$(call FIND_CRATE,ciborium) \
+	$(call FIND_CRATE,once_cell) \
 	$(call FIND_CRATE,serde) \
 	$(call FIND_CRATE,thiserror) \
 

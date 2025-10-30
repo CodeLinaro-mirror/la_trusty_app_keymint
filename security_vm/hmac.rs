@@ -17,21 +17,38 @@
 //! Implementation of `DeviceHmac` trait for the KeyMint Security VM.
 
 use super::common::KmResult;
-use super::trusted_hal::keys::{self, KeySlot};
+use super::trusted_hal::keys::{self, KeySlot, OpaqueKey};
 use kmr_common::crypto;
 use kmr_ta::device::DeviceHmac;
+use once_cell::sync::OnceCell;
+
+#[derive(Debug)]
+struct CachedKeyData {
+    hw_crypto_key: keys::HwCryptoKey,
+
+    /// Holds the AuthToken HMAC key, which supports the Authentication in Android.
+    ///
+    /// See https://source.android.com/docs/security/features/authentication for more info.
+    authtoken_hmac_key: OpaqueKey,
+}
 
 /// An implementation of `DeviceHmac` that uses the `HwCryptoKey` service.
 ///
 /// In this implementation, no clear Device HMAC key is returned. The MAC is computed via the
 /// `IHwCryptoOperations` HAL.
-#[derive(Debug, Default, Clone)]
-pub struct VmDeviceHmac;
+#[derive(Debug, Default)]
+pub struct VmDeviceHmac {
+    cache: OnceCell<CachedKeyData>,
+}
 
 impl DeviceHmac for VmDeviceHmac {
     fn hmac(&self, _imp: &dyn crypto::Hmac, data: &[u8]) -> KmResult<Vec<u8>> {
-        let hw_crypto_key = keys::HwCryptoKey::new()?;
-        let key_slot_data = hw_crypto_key.get_keyslot_data(KeySlot::KEYMINT_SHARED_HMAC_KEY)?;
-        hw_crypto_key.hmac(key_slot_data, data)
+        let cached = self.cache.get_or_try_init::<_, kmr_common::Error>(|| {
+            let hw_crypto_key = keys::HwCryptoKey::new()?;
+            let authtoken_hmac_key =
+                hw_crypto_key.get_keyslot_data(KeySlot::KEYMINT_SHARED_HMAC_KEY)?;
+            Ok(CachedKeyData { hw_crypto_key, authtoken_hmac_key })
+        })?;
+        cached.hw_crypto_key.hmac(cached.authtoken_hmac_key.clone(), data)
     }
 }

@@ -22,9 +22,11 @@ mod hmac;
 mod retrieve_key_material;
 mod secret_file;
 mod secure_deletion_secret_manager;
+mod storage_session;
 mod trusted_hal;
 
 pub use frp::{VmFrpDataStorage, VmFrpSecretStorage};
 pub use hmac::VmDeviceHmac;
 pub use retrieve_key_material::VmRetrieveKeyMaterial;
 pub use secure_deletion_secret_manager::VmSecureDeletionSecretManager;
+pub(crate) use storage_session::VmStorageSession;
