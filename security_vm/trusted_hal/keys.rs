@@ -42,6 +42,9 @@ pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::securit
     KeySlot::KeySlot,
 };
 
+/// A strong reference to an opaque hardware-bound key.
+pub type OpaqueKey = Strong<dyn IOpaqueKey>;
+
 const HW_CRYPTO_KEY_SERVICE_NAME: &str =
     "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 
@@ -89,7 +92,7 @@ impl HwCryptoKey {
     /// Derives a clear (plaintext) key of a specified size `N`.
     pub fn derive_clear_key<const N: usize>(
         &self,
-        derivation_key: Option<Strong<dyn IOpaqueKey>>,
+        derivation_key: Option<OpaqueKey>,
         context: &[u8],
     ) -> KmResult<[u8; N]> {
         let params = DerivedKeyParameters {
@@ -118,7 +121,7 @@ impl HwCryptoKey {
     }
 
     /// Retrieves the opaque keyslot material from the given key slot.
-    pub fn get_keyslot_data(&self, slot: KeySlot) -> KmResult<Strong<dyn IOpaqueKey>> {
+    pub fn get_keyslot_data(&self, slot: KeySlot) -> KmResult<OpaqueKey> {
         self.inner.getKeyslotData(slot).context("get keyslot data")
     }
 
@@ -127,7 +130,7 @@ impl HwCryptoKey {
     /// This method constructs and processes a command list for the `IHwCryptoOperations` HAL
     /// to perform the HMAC operation entirely within Trusted HAL, without exposing the key
     /// material.
-    pub fn hmac(&self, key: Strong<dyn IOpaqueKey>, context: &[u8]) -> KmResult<Vec<u8>> {
+    pub fn hmac(&self, key: OpaqueKey, context: &[u8]) -> KmResult<Vec<u8>> {
         let hw_crypto_op = self.inner.getHwCryptoOperations().context("get hwcrypto operations")?;
 
         // Build the command list.

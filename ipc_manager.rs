@@ -583,7 +583,7 @@ fn keymint_ta(
     dev: kmr_ta::device::Implementation,
 ) -> KeyMintTa {
     let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
-    ta.set_device_hmac(alloc::boxed::Box::new(crate::security_vm::VmDeviceHmac));
+    ta.set_device_hmac(alloc::boxed::Box::new(crate::security_vm::VmDeviceHmac::default()));
     ta
 }
 
