@@ -65,7 +65,7 @@ MODULE_RUSTFLAGS += \
 MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	hardware/interfaces/security/see/devicestate/aidl \
-	trusty/user/app/sample/hwcryptohal/aidl/rust  \
+	trusty/user/app/keymint/see/keymint/libs/lib-hwcrypto-thal \
 	trusty/user/base/interface/commservice/aidl \
 	trusty/user/base/interface/provisioning/aidl \
 	trusty/user/base/lib/secure-storage-aidl-wrapper-rust \

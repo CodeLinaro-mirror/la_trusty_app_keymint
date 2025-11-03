@@ -18,7 +18,6 @@
 
 // TODO(b/438121485): Factor out trusted hal wrapper of keymint into a
 // reusable rust crate
-pub(crate) mod keys;
 
 use super::common::KmResult;
 use android_hardware_security_see_devicestate::aidl::android::hardware::security::see::devicestate::IDeviceState::IDeviceState;
