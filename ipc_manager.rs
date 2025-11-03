@@ -564,7 +564,13 @@ fn keymint_ta(
     imp: crypto::Implementation,
     dev: kmr_ta::device::Implementation,
 ) -> KeyMintTa {
-    KeyMintTa::new(hw_info, rpc_info, imp, dev)
+    KeyMintTa::new_allowing_versions(
+        hw_info,
+        rpc_info,
+        imp,
+        dev,
+        vec![kmr_ta::KeyMintHalVersion::V4, kmr_ta::KeyMintHalVersion::V5],
+    )
 }
 
 /// Main loop handler for the KeyMint TA.
