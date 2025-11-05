@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 //! Module used to interact with keymint secure storage data.
+use crate::attestation_ids::AttestationIdsWrapper;
 use crate::keybox;
-use crate::keymaster_attributes;
+use crate::keymaster_attributes::{self, AttestationKey, UdsCerts};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
-use keymaster_attributes::{AttestationKey, UdsCerts};
 use kmr_common::{
     crypto::{self, KeyMaterial},
     km_err, try_to_vec, vec_try_with_capacity,
@@ -288,53 +288,11 @@ pub(crate) fn clear_attestation_cert_chain(algorithm: SigningAlgorithm) -> Resul
     Ok(())
 }
 
-/// Creates a new attestation IDs file and saves the provided data there
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn provision_attestation_id_file(
-    brand: &[u8],
-    product: &[u8],
-    device: &[u8],
-    serial: &[u8],
-    imei: &[u8],
-    meid: &[u8],
-    manufacturer: &[u8],
-    model: &[u8],
-    maybe_imei2: Option<&[u8]>,
-) -> Result<(), Error> {
-    let mut attestation_ids = keymaster_attributes::AttestationIds::new();
-
-    if !brand.is_empty() {
-        attestation_ids.set_brand(try_to_vec(brand)?);
-    }
-    if !device.is_empty() {
-        attestation_ids.set_device(try_to_vec(device)?);
-    }
-    if !product.is_empty() {
-        attestation_ids.set_product(try_to_vec(product)?);
-    }
-    if !serial.is_empty() {
-        attestation_ids.set_serial(try_to_vec(serial)?);
-    }
-    if !imei.is_empty() {
-        attestation_ids.set_imei(try_to_vec(imei)?);
-    }
-    if !meid.is_empty() {
-        attestation_ids.set_meid(try_to_vec(meid)?);
-    }
-    if !manufacturer.is_empty() {
-        attestation_ids.set_manufacturer(try_to_vec(manufacturer)?);
-    }
-    if !model.is_empty() {
-        attestation_ids.set_model(try_to_vec(model)?);
-    }
-    match maybe_imei2 {
-        Some(imei2) if !imei2.is_empty() => {
-            attestation_ids.set_second_imei(try_to_vec(imei2)?);
-        }
-        _ => (),
-    }
+/// Saves the provided attestation IDs to secure storage.
+pub(crate) fn provision_attestation_ids(wrapper: AttestationIdsWrapper) -> Result<(), Error> {
+    let attest_ids: keymaster_attributes::AttestationIds = wrapper.into();
     let session = new_storage_session()?;
-    session.write_protobuf(KM_ATTESTATION_ID_FILENAME, &attestation_ids)?;
+    session.write_protobuf(KM_ATTESTATION_ID_FILENAME, &attest_ids)?;
     session.commit()
 }
 
@@ -347,33 +305,9 @@ pub(crate) fn delete_attestation_ids() -> Result<(), Error> {
 
 /// Retrieve the attestation ID information from secure storage.
 pub(crate) fn read_attestation_ids() -> Result<AttestationIdInfo, Error> {
-    let session = new_storage_session()?;
-    // Retrieving attestation IDs from file. If the file is not found (device not provisioned) we
-    // will return an empty AttestationIdInfo info to match the c++ code behavior
-    let mut attestation_ids_pb: keymaster_attributes::AttestationIds =
-        session.read_protobuf(KM_ATTESTATION_ID_FILENAME)?;
-
-    let brand = attestation_ids_pb.take_brand();
-    let device = attestation_ids_pb.take_device();
-    let product = attestation_ids_pb.take_product();
-    let serial = attestation_ids_pb.take_serial();
-    let imei = attestation_ids_pb.take_imei();
-    let meid = attestation_ids_pb.take_meid();
-    let manufacturer = attestation_ids_pb.take_manufacturer();
-    let model = attestation_ids_pb.take_model();
-
-    let imei2 = if attestation_ids_pb.has_second_imei() {
-        // A second IMEI has been explicitly provisioned, so use that.
-        attestation_ids_pb.take_second_imei()
-    } else if cfg!(feature = "auto_second_imei") {
-        // No second IMEI has been explicitly provisioned, but dual-SIM devices typically ship with
-        // two sequential IMEIs, so treat (IMEI+1) as the second IMEI.
-        kmr_common::tag::increment_imei(&imei)
-    } else {
-        Vec::new()
-    };
-
-    Ok(AttestationIdInfo { brand, device, product, serial, imei, imei2, meid, manufacturer, model })
+    new_storage_session()?
+        .read_protobuf::<keymaster_attributes::AttestationIds>(KM_ATTESTATION_ID_FILENAME)
+        .map(|data| AttestationIdsWrapper::from(data).into())
 }
 
 /// Retrieve the UdsCerts from the file in secure storage.
@@ -500,7 +434,6 @@ impl RetrieveCertSigningInfo for CertSignInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec;
     use core::iter::zip;
     use kmr_common::wire::AttestationIdInfo;
     use kmr_ta::device::{SigningAlgorithm, SigningKey, SigningKeyType};
@@ -982,188 +915,6 @@ mod tests {
 
         // Now using a raw protobuf
         let raw_protobuf = [10, 9, 110, 101, 119, 32, 98, 114, 97, 110, 100];
-
-        session.write_all(KM_ATTESTATION_ID_FILENAME, &raw_protobuf).unwrap();
-
-        let attestation_ids_comp = read_attestation_ids()
-            .expect("Couldn't read comparison set of attestation IDs from storage");
-
-        compare_attestation_ids(&attestation_ids_info, &attestation_ids_comp);
-
-        delete_attestation_id_file();
-        expect_eq!(
-            check_attestation_id_file_exists(),
-            false,
-            "Couldn't delete attestation IDs file"
-        );
-    }
-
-    // This test should be run manually as it writes to storage.
-    // #[test]
-    fn test_provision_attestation_id_file() {
-        let brand = b"unknown brand";
-        let product = b"";
-        let device = b"my brand new device";
-        let serial = vec![b'9'; 64];
-        let imei = b" ";
-        let meid = b"\0";
-        let manufacturer = b"manufacturer #$%%^";
-        let model = b"working one";
-        let imei2 = b"0";
-
-        assert!(provision_attestation_id_file(
-            brand,
-            product,
-            device,
-            &serial,
-            imei,
-            meid,
-            manufacturer,
-            model,
-            Some(imei2)
-        )
-        .is_ok());
-
-        let attestation_ids_info =
-            read_attestation_ids().expect("Couldn't read attestation IDs from storage");
-
-        delete_attestation_id_file();
-        expect_eq!(
-            check_attestation_id_file_exists(),
-            false,
-            "Couldn't delete attestation IDs file"
-        );
-
-        expect_eq!(attestation_ids_info.brand, brand.to_vec(), "brand doesn't match");
-        expect_eq!(attestation_ids_info.device, device.to_vec(), "device doesn't match");
-        expect_eq!(attestation_ids_info.product, product.to_vec(), "product doesn't match");
-        expect_eq!(attestation_ids_info.serial, serial, "serial doesn't match");
-        expect_eq!(attestation_ids_info.imei, imei.to_vec(), "imei doesn't match");
-        expect_eq!(attestation_ids_info.meid, meid.to_vec(), "meid doesn't match");
-        expect_eq!(
-            attestation_ids_info.manufacturer,
-            manufacturer.to_vec(),
-            "manufacturer doesn't match"
-        );
-        expect_eq!(attestation_ids_info.model, model.to_vec(), "model doesn't match");
-        expect_eq!(attestation_ids_info.imei2, imei2.to_vec(), "imei2 doesn't match");
-    }
-
-    #[test]
-    fn test_provision_attestation_id_file_imei2_none() {
-        let brand = b"unknown brand";
-        let product = b"";
-        let device = b"my brand new device";
-        let serial = vec![b'9'; 64];
-        let imei = b"000000123456782";
-        let meid = b"\0";
-        let manufacturer = b"manufacturer #$%%^";
-        let model = b"working one";
-        let expected_imei2 = b"123456790";
-
-        assert!(provision_attestation_id_file(
-            brand,
-            product,
-            device,
-            &serial,
-            imei,
-            meid,
-            manufacturer,
-            model,
-            None
-        )
-        .is_ok());
-
-        let attestation_ids_info =
-            read_attestation_ids().expect("Couldn't read attestation IDs from storage");
-
-        delete_attestation_id_file();
-        expect_eq!(
-            check_attestation_id_file_exists(),
-            false,
-            "Couldn't delete attestation IDs file"
-        );
-
-        expect_eq!(attestation_ids_info.brand, brand.to_vec(), "brand doesn't match");
-        expect_eq!(attestation_ids_info.device, device.to_vec(), "device doesn't match");
-        expect_eq!(attestation_ids_info.product, product.to_vec(), "product doesn't match");
-        expect_eq!(attestation_ids_info.serial, serial, "serial doesn't match");
-        expect_eq!(attestation_ids_info.imei, imei.to_vec(), "imei doesn't match");
-        expect_eq!(attestation_ids_info.meid, meid.to_vec(), "meid doesn't match");
-        expect_eq!(
-            attestation_ids_info.manufacturer,
-            manufacturer.to_vec(),
-            "manufacturer doesn't match"
-        );
-        expect_eq!(attestation_ids_info.model, model.to_vec(), "model doesn't match");
-        expect_eq!(attestation_ids_info.imei2, expected_imei2.to_vec(), "imei2 doesn't match");
-    }
-
-    // This test should be run manually as it writes to storage.
-    // #[test]
-    fn all_attestation_id_fields() {
-        let mut attestation_ids = keymaster_attributes::AttestationIds::new();
-        let brand = b"unknown brand";
-        let device = b"my brand new device";
-        let product = b"";
-        let serial = vec![b'9'; 64];
-        let imei = b" ";
-        let meid = b"\0";
-        let manufacturer = b"manufacturer #$%%^";
-        let model = b"working one";
-        let imei2 = b"0";
-
-        attestation_ids.set_brand(brand.to_vec());
-        attestation_ids.set_device(device.to_vec());
-        attestation_ids.set_product(product.to_vec());
-        attestation_ids.set_serial(serial.clone());
-        attestation_ids.set_imei(imei.to_vec());
-        attestation_ids.set_meid(meid.to_vec());
-        attestation_ids.set_manufacturer(manufacturer.to_vec());
-        attestation_ids.set_model(model.to_vec());
-        attestation_ids.set_second_imei(imei2.to_vec());
-
-        let serialized_buffer =
-            attestation_ids.write_to_bytes().expect("Couldn't serialize attestationIds");
-
-        let session = new_session();
-        session.write_all(KM_ATTESTATION_ID_FILENAME, &serialized_buffer).unwrap();
-
-        let attestation_ids_info =
-            read_attestation_ids().expect("Couldn't read attestation IDs from storage");
-
-        delete_attestation_id_file();
-        expect_eq!(
-            check_attestation_id_file_exists(),
-            false,
-            "Couldn't delete attestation IDs file"
-        );
-
-        expect_eq!(attestation_ids_info.brand, brand.to_vec(), "brand doesn't match");
-        expect_eq!(attestation_ids_info.device, device.to_vec(), "device doesn't match");
-        expect_eq!(attestation_ids_info.product, product.to_vec(), "product doesn't match");
-        expect_eq!(attestation_ids_info.serial, serial, "serial doesn't match");
-        expect_eq!(attestation_ids_info.imei, imei.to_vec(), "imei doesn't match");
-        expect_eq!(attestation_ids_info.meid, meid.to_vec(), "meid doesn't match");
-        expect_eq!(
-            attestation_ids_info.manufacturer,
-            manufacturer.to_vec(),
-            "manufacturer doesn't match"
-        );
-        expect_eq!(attestation_ids_info.model, model.to_vec(), "model doesn't match");
-        expect_eq!(attestation_ids_info.imei2, imei2.to_vec(), "imei2 doesn't match");
-
-        // Now trying the same from a raw protobuf
-        let raw_protobuf = [
-            10, 13, 117, 110, 107, 110, 111, 119, 110, 32, 98, 114, 97, 110, 100, 18, 19, 109, 121,
-            32, 98, 114, 97, 110, 100, 32, 110, 101, 119, 32, 100, 101, 118, 105, 99, 101, 26, 0,
-            34, 64, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57,
-            57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57,
-            57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57, 57,
-            42, 1, 32, 50, 1, 0, 58, 18, 109, 97, 110, 117, 102, 97, 99, 116, 117, 114, 101, 114,
-            32, 35, 36, 37, 37, 94, 66, 11, 119, 111, 114, 107, 105, 110, 103, 32, 111, 110, 101,
-            74, 1, 48,
-        ];
 
         session.write_all(KM_ATTESTATION_ID_FILENAME, &raw_protobuf).unwrap();
 
