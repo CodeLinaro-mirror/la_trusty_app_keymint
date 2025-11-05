@@ -20,3 +20,17 @@
 // reusable rust crate
 pub(crate) mod keys;
 pub(crate) mod storage;
+
+use android_hardware_security_see_devicestate::aidl::android::hardware::security::see::devicestate::IDeviceState::IDeviceState;
+use android_hardware_security_see_hwcrypto::binder::{self, Strong};
+use service_manager::wait_for_interface;
+
+const DEVICE_STATE_SERVICE_NAME: &str =
+    "android.hardware.security.see.devicestate.IDeviceState/default";
+
+/// Creates a new IDeviceState binder
+///
+/// This is a convenience function that connects to the `IDeviceState` service
+pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>, binder::Status> {
+    Ok(wait_for_interface::<dyn IDeviceState>(DEVICE_STATE_SERVICE_NAME)?)
+}
