@@ -50,11 +50,19 @@ pub struct VmRetrieveKeyMaterial {
 impl VmRetrieveKeyMaterial {
     /// Creates a new `VmRetrieveKeyMaterial` instance.
     pub fn new() -> KmResult<Self> {
-        Ok(Self { hw_crypto_key: keys::HwCryptoKey::new()? })
+        Ok(Self {
+            hw_crypto_key: keys::HwCryptoKey::new()
+                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?,
+        })
     }
 
     fn current_dice_policy_context(&self) -> KmResult<Vec<u8>> {
-        DicePolicyContext::V1(self.hw_crypto_key.current_dice_policy()?).to_bytes()
+        DicePolicyContext::V1(
+            self.hw_crypto_key
+                .current_dice_policy()
+                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?,
+        )
+        .to_bytes()
     }
 
     fn derive_dice_policy_bound_key(
@@ -64,7 +72,9 @@ impl VmRetrieveKeyMaterial {
         let DicePolicyContext::V1(dice_policy) =
             DicePolicyContext::from_bytes(dice_policy_context)?;
         let derivation_key = DiceBoundDerivationKey::KeyId(DeviceKeyId::DEVICE_BOUND_KEY);
-        self.hw_crypto_key.derive_dice_policy_bound_key(&derivation_key, &dice_policy)
+        self.hw_crypto_key
+            .derive_dice_policy_bound_key(&derivation_key, &dice_policy)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 
     fn get_or_create_unique_id_dice_policy(&self) -> KmResult<Vec<u8>> {
@@ -91,8 +101,10 @@ impl RetrieveKeyMaterial for VmRetrieveKeyMaterial {
     /// Retrieves the root Key Encryption Key (KEK).
     fn root_kek(&self, context: &[u8]) -> KmResult<crypto::OpaqueOr<crypto::hmac::Key>> {
         let key_result = self.derive_dice_policy_bound_key(context)?;
-        let key: [u8; TRUSTY_KM_WRAPPING_KEY_SIZE] =
-            self.hw_crypto_key.derive_clear_key(key_result.diceBoundKey, ROOT_KEK_CONTEXT)?;
+        let key: [u8; TRUSTY_KM_WRAPPING_KEY_SIZE] = self
+            .hw_crypto_key
+            .derive_clear_key(key_result.diceBoundKey, ROOT_KEK_CONTEXT)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
         Ok(crypto::hmac::Key::new(key.to_vec()).into())
     }
 
@@ -134,8 +146,10 @@ impl RetrieveKeyMaterial for VmRetrieveKeyMaterial {
         debug!("Generating unique ID hardware-bound key.");
         let dice_policy = self.get_or_create_unique_id_dice_policy()?;
         let key_result = self.derive_dice_policy_bound_key(&dice_policy)?;
-        let key: [u8; UNIQUE_ID_KEY_SIZE] =
-            self.hw_crypto_key.derive_clear_key(key_result.diceBoundKey, UNIQUE_ID_KEY_CONTEXT)?;
+        let key: [u8; UNIQUE_ID_KEY_SIZE] = self
+            .hw_crypto_key
+            .derive_clear_key(key_result.diceBoundKey, UNIQUE_ID_KEY_CONTEXT)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
         let key = crypto::OpaqueOr::Explicit(crypto::aes::Key::Aes256(key));
 
         debug!("Deriving final HMAC key using CKDF.");
