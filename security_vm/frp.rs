@@ -20,13 +20,14 @@
 //! for the KeyMint VM environment, backed by the `ISecureStorage` Trusted HAL.
 
 use super::common::KmResult;
-use super::trusted_hal::{
-    new_tamper_proof_early_persistent_fs_session,
-    storage::{self, Error},
-};
+use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
 use crate::consts::frp::{frp_data_file_name, FRP_DATA_FILE_PREFIX, FRP_SECRET_FILE_NAME};
 use kmr_common::frp_err;
 use log::info;
+use secure_storage_aidl_wrapper::{
+    error::Error,
+    file::{OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE},
+};
 
 /// An implementation of `FrpSecretStorage` for the KeyMint in VM that uses the `ISecureStorage`
 /// Trusted HAL.
@@ -37,10 +38,9 @@ impl kmr_ta::device::FrpSecretStorage for VmFrpSecretStorage {
         info!("Storing FRP secret...");
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
-        let file =
-            session.open_file(FRP_SECRET_FILE_NAME, &storage::OPEN_READ_WRITE).map_err(|e| {
-                frp_err!(Failed, "open file '{FRP_SECRET_FILE_NAME}' for writing: {e:?}")
-            })?;
+        let file = session.open_file(FRP_SECRET_FILE_NAME, &OPEN_READ_WRITE).map_err(|e| {
+            frp_err!(Failed, "open file '{FRP_SECRET_FILE_NAME}' for writing: {e:?}")
+        })?;
         file.write_all_at(0, &secret).map_err(|e| frp_err!(Failed, "write_all_at: {e:?}"))?;
         session.close().map_err(|e| frp_err!(Failed, "close: {e:?}"))
     }
@@ -49,7 +49,7 @@ impl kmr_ta::device::FrpSecretStorage for VmFrpSecretStorage {
         info!("Retrieving FRP secret...");
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
-        let file = match session.open_file(FRP_SECRET_FILE_NAME, &storage::OPEN_READ_ONLY) {
+        let file = match session.open_file(FRP_SECRET_FILE_NAME, &OPEN_EXISTING_FOR_READ_ONLY) {
             Ok(file) => file,
             // Per the IFactoryResetProtection spec: "If the `setFrpSecret()` method has never
             // been called, the FRP secret must default to all zeros."
@@ -77,7 +77,7 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
         let file = session
-            .open_file(&file_name, &storage::OPEN_READ_WRITE)
+            .open_file(&file_name, &OPEN_READ_WRITE)
             .map_err(|e| frp_err!(Failed, "open_file: data (write): {e:?}"))?;
         file.write_all_at(0, data).map_err(|e| frp_err!(Failed, "write_all_at: {e:?}"))?;
         session.close().map_err(|e| frp_err!(Failed, "close: {e:?}"))
@@ -87,7 +87,7 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
         let file_name = frp_data_file_name(key);
-        let file = match session.open_file(&file_name, &storage::OPEN_READ_ONLY) {
+        let file = match session.open_file(&file_name, &OPEN_EXISTING_FOR_READ_ONLY) {
             Ok(file) => file,
             Err(Error::FileNotFound(_)) => return Ok(None),
             Err(e) => return Err(frp_err!(Failed, "open_file: data (read): {e:?}")),

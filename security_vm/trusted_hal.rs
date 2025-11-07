@@ -19,14 +19,15 @@
 // TODO(b/438121485): Factor out trusted hal wrapper of keymint into a
 // reusable rust crate
 pub(crate) mod keys;
-pub(crate) mod storage;
 
+use super::common::KmResult;
 use android_hardware_security_see_devicestate::aidl::android::hardware::security::see::devicestate::IDeviceState::IDeviceState;
 use android_hardware_security_see_hwcrypto::binder::{self, Strong};
 use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
     ISecureStorage::ISecureStorage
 };
-use storage::{Session, SecureStorage, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
+use secure_storage_aidl_wrapper::session::{Session, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
+use kmr_common::km_err;
 use service_manager::wait_for_interface;
 
 const DEVICE_STATE_SERVICE_NAME: &str =
@@ -46,7 +47,9 @@ pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>, binder::Sta
 ///
 /// This is a convenience function that connects to the `ISecureStorage` service
 /// and starts a session with predefined tamper-proof properties.
-pub(super) fn new_tamper_proof_early_persistent_fs_session() -> storage::Result<Session> {
-    let storage = wait_for_interface::<dyn ISecureStorage>(DEFAULT_SECURE_STORAGE_SERVICE_NAME)?;
-    SecureStorage::start_session(&storage, &TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS)
+pub(super) fn new_tamper_proof_early_persistent_fs_session() -> KmResult<Session> {
+    let storage = wait_for_interface::<dyn ISecureStorage>(DEFAULT_SECURE_STORAGE_SERVICE_NAME)
+        .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+    Session::new(&storage, &TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS)
+        .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
 }
