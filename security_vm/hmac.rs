@@ -18,7 +18,7 @@
 
 use super::common::KmResult;
 use super::trusted_hal::keys::{self, KeySlot, OpaqueKey};
-use kmr_common::crypto;
+use kmr_common::{crypto, km_err};
 use kmr_ta::device::DeviceHmac;
 use once_cell::sync::OnceCell;
 
@@ -44,11 +44,16 @@ pub struct VmDeviceHmac {
 impl DeviceHmac for VmDeviceHmac {
     fn hmac(&self, _imp: &dyn crypto::Hmac, data: &[u8]) -> KmResult<Vec<u8>> {
         let cached = self.cache.get_or_try_init::<_, kmr_common::Error>(|| {
-            let hw_crypto_key = keys::HwCryptoKey::new()?;
-            let authtoken_hmac_key =
-                hw_crypto_key.get_keyslot_data(KeySlot::KEYMINT_SHARED_HMAC_KEY)?;
+            let hw_crypto_key = keys::HwCryptoKey::new()
+                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+            let authtoken_hmac_key = hw_crypto_key
+                .get_keyslot_data(KeySlot::KEYMINT_SHARED_HMAC_KEY)
+                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
             Ok(CachedKeyData { hw_crypto_key, authtoken_hmac_key })
         })?;
-        cached.hw_crypto_key.hmac(cached.authtoken_hmac_key.clone(), data)
+        cached
+            .hw_crypto_key
+            .hmac(cached.authtoken_hmac_key.clone(), data)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 }
