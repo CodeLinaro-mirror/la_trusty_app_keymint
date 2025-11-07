@@ -22,7 +22,7 @@
 
 use super::common::{Context, KmResult};
 use super::trusted_hal::keys::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResult};
-use super::trusted_hal::storage::{self, SecureStorage};
+use super::trusted_hal::{new_tamper_proof_early_persistent_fs_session, storage};
 use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
 use alloc::boxed::Box;
 use kmr_common::{crypto, km_err};
@@ -78,7 +78,7 @@ impl VmRetrieveKeyMaterial {
     }
 
     fn get_or_create_unique_id_dice_policy(&self) -> KmResult<Vec<u8>> {
-        let session = SecureStorage::connect()?.start_session(&storage::TAMPER_PROOF_FS)?;
+        let session = new_tamper_proof_early_persistent_fs_session()?;
         let file = session.open_file(UNIQUE_ID_KEY_DICE_POLICY_FILE, &storage::OPEN_READ_WRITE)?;
 
         if file.is_empty()? {

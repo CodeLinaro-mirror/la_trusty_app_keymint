@@ -39,7 +39,6 @@ use android_hardware_security_see_storage::binder::{self, Strong};
 use core::num::TryFromIntError;
 use core::sync::atomic::{AtomicBool, Ordering};
 use log::{debug, trace, warn};
-use service_manager::wait_for_interface;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -112,7 +111,7 @@ impl From<binder::StatusCode> for Error {
 }
 
 /// A tamper-proof filesystem.
-pub const TAMPER_PROOF_FS: Filesystem = Filesystem {
+pub const TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS: Filesystem = Filesystem {
     integrity: Integrity::TAMPER_PROOF_AT_REST,
     availability: Availability::BEFORE_USERDATA,
     persistent: true,
@@ -132,38 +131,18 @@ pub const OPEN_READ_ONLY: OpenOptions = OpenOptions {
     truncateOnOpen: false,
 };
 
-const SECURE_STORAGE_SERVICE_NAME: &str =
-    "android.hardware.security.see.storage.ISecureStorage/default";
-
-/// A connection to the secure storage service.
-pub struct SecureStorage {
-    inner: Strong<dyn ISecureStorage>,
-}
+pub struct SecureStorage;
 
 impl SecureStorage {
-    /// Connects to the secure storage service.
-    pub fn connect() -> Result<Self> {
-        trace!("Connecting to secure storage service...");
-        let inner = wait_for_interface::<dyn ISecureStorage>(SECURE_STORAGE_SERVICE_NAME)?;
-        debug!("Successfully connected to secure storage service.");
-        Ok(Self { inner })
-    }
-
-    /// Starts a new transactional session.
-    pub fn start_session(&self, file_system: &Filesystem) -> Result<Session> {
-        let inner = self.inner.startSession(file_system)?;
+    /// Starts a new transactional session from a binder object.
+    pub fn start_session(
+        storage: &Strong<dyn ISecureStorage>,
+        file_system: &Filesystem,
+    ) -> Result<Session> {
+        let inner = storage.startSession(file_system)?;
         debug!("Successfully started a new secure storage session.");
         Ok(Session { inner, is_dirty: AtomicBool::new(false) })
     }
-}
-
-/// Creates a new transactional session for the tamper-proof filesystem.
-///
-/// This is a convenience function that connects to the `ISecureStorage` service
-/// and starts a session with predefined tamper-proof properties.
-pub fn new_tamper_proof_fs_session() -> Result<Session> {
-    let storage = SecureStorage::connect()?;
-    storage.start_session(&TAMPER_PROOF_FS)
 }
 
 /// A transactional session for secure storage operations.
