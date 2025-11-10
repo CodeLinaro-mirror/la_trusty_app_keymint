@@ -66,10 +66,7 @@ fn main() {
         imp.aes = Box::new(TrustyAes::default());
     }
 
-    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
     let sdd_mgr = keymint::TrustySecureDeletionSecretManager::new();
-    #[cfg(feature = "security_vm_km_w_trusted_hal")]
-    let sdd_mgr = keymint::security_vm::VmSecureDeletionSecretManager::default();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
     let legacy_sdd_mgr = shared_sdd_mgr.clone();
     let legacy_key = keymint::TrustyLegacyKeyBlobHandler {
@@ -79,12 +76,6 @@ fn main() {
         keys: Box::new(TrustyKeys),
     };
     let dev = kmr_ta::device::Implementation {
-        #[cfg(feature = "security_vm_km_w_trusted_hal")]
-        keys: Box::new(
-            keymint::security_vm::VmRetrieveKeyMaterial::new()
-                .expect("failed to create VmRetrieveKeyMaterial"),
-        ),
-        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         keys: Box::new(TrustyKeys),
         sign_info: Some(Box::new(CertSignInfo)),
         #[cfg(feature = "vm_provisioning_via_hal")]
@@ -106,19 +97,9 @@ fn main() {
             &mut TrustyRng::default(),
             "ChromeOS PCA v1",
         )),
-        #[cfg(feature = "security_vm_km_w_trusted_hal")]
-        frp_secret_storage: Some(Box::new(keymint::security_vm::VmFrpSecretStorage)),
-        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         frp_secret_storage: Some(Box::new(keymint::TrustyFrpSecretStorage)),
-        #[cfg(feature = "security_vm_km_w_trusted_hal")]
-        frp_data_storage: Some(Box::new(keymint::security_vm::VmFrpDataStorage)),
-        #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
-    #[cfg(feature = "security_vm_km_w_trusted_hal")]
-    keymint::security_vm::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
-        .expect("security_vm::handle_port_connections returned an error");
-    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("handle_port_connections returned an error");
 }
