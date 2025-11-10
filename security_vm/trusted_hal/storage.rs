@@ -170,7 +170,7 @@ pub fn new_tamper_proof_fs_session() -> Result<Session> {
 ///
 /// This struct uses the RAII pattern as a safety guardrail. If a session with pending
 /// changes is dropped without being committed, the transaction is aborted and a warning is
-/// logged. To persist changes, you must explicitly call `.commit()` or `.commit_if_dirty()`
+/// logged. To persist changes, you must explicitly call `.close()` or `.commit_if_dirty()`
 #[derive(Debug)]
 #[must_use = "session changes are aborted if not explicitly committed"]
 pub struct Session {
@@ -232,7 +232,7 @@ impl Session {
     ///
     /// TODO(b/433726493): Investigate using `stageChangesForCommitOnAbUpdateComplete` for commit.
     /// The API allows staging changes during an A/B update, which is safer than a direct commit.
-    pub fn commit(self) -> Result<()> {
+    pub fn close(self) -> Result<()> {
         debug!("Committing all changes in the current session.");
         self.inner.commitChanges()?;
         self.is_dirty.store(false, Ordering::Relaxed);
@@ -245,7 +245,7 @@ impl Session {
     pub fn commit_if_dirty(self) -> Result<()> {
         if self.is_dirty.load(Ordering::Relaxed) {
             debug!("Session is dirty, committing changes.");
-            self.commit()
+            self.close()
         } else {
             debug!("Session is clean, commit skipped.");
             Ok(())
@@ -293,13 +293,13 @@ impl File<'_> {
     /// Reads the entire content of the file.
     pub fn read_all(&self) -> Result<Vec<u8>> {
         let size = self.get_size()?;
-        self.read_at(0, size)
+        self.read_all_at(0, size)
     }
 
     /// Reads `size` bytes from the file starting at a specific `offset`.
     ///
     /// Returns an error if the number of bytes read does not match the requested size.
-    pub fn read_at(&self, offset: usize, size: usize) -> Result<Vec<u8>> {
+    pub fn read_all_at(&self, offset: usize, size: usize) -> Result<Vec<u8>> {
         let data = self.inner.read(size.try_into()?, offset.try_into()?)?;
         if data.len() == size {
             Ok(data)
@@ -310,7 +310,7 @@ impl File<'_> {
 
     /// Reads an array of `N` bytes from a specific offset.
     pub fn read_array_at<const N: usize>(&self, offset: usize) -> Result<[u8; N]> {
-        let data_vec = self.read_at(offset, N)?;
+        let data_vec = self.read_all_at(offset, N)?;
         // TODO(b//451483572): Use slice_as_array to avoid redundant copy for the vector to array
         // conversion below.
         data_vec

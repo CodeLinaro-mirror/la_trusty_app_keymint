@@ -30,6 +30,7 @@
 //! `fragile::Fragile` wrapper. `Fragile` provides the `Send + Sync`
 //! implementation, satisfying the binder's trait bounds.
 
+use alloc::rc::Rc;
 use android_trusty_commservice::aidl::android::trusty::commservice::ICommService::{
     BnCommService, ICommService,
 };
@@ -44,15 +45,17 @@ use kmr_ta::KeyMintTa;
 /// The struct is `Send + Sync` because its only field, `Fragile<...>`,
 /// implements `Send + Sync`.
 pub(super) struct VmCommService {
-    km_ta: Fragile<RefCell<KeyMintTa>>,
+    km_ta: Fragile<Rc<RefCell<KeyMintTa>>>,
 }
 
 impl binder::Interface for VmCommService {}
 
 impl VmCommService {
     /// Creates a new `ICommService` binder service by wrapping the `KeyMintTa` instance.
-    pub(super) fn new_binder(km_ta: KeyMintTa) -> binder::Strong<dyn ICommService> {
-        let comm_service = Self { km_ta: Fragile::new(RefCell::new(km_ta)) };
+    pub(super) fn new_binder(
+        km_ta: Fragile<Rc<RefCell<KeyMintTa>>>,
+    ) -> binder::Strong<dyn ICommService> {
+        let comm_service = Self { km_ta };
         BnCommService::new_binder(comm_service, binder::BinderFeatures::default())
     }
 }
