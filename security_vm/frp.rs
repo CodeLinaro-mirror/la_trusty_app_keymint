@@ -116,6 +116,6 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
                     .map_err(|e| frp_err!(Failed, "delete_file: clear loop: {e:?}"))?;
             }
         }
-        session.commit_if_dirty().map_err(|e| frp_err!(Failed, "commit_if_dirty: clear: {e:?}"))
+        session.close().map_err(|e| frp_err!(Failed, "close: clear: {e:?}"))
     }
 }

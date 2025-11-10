@@ -84,7 +84,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
             let session = new_tamper_proof_early_persistent_fs_session()?;
             let file = SecretFile::open_write(&session)?;
             let frs = Self::get_or_create_frs_in_session(rng, &file)?;
-            session.commit_if_dirty().map_err(|e| {
+            session.close().map_err(|e| {
                 km_err!(SecureHwCommunicationFailed, "failed to commit new FRS: {e:?}")
             })?;
             info!("Successfully created new FRS and committed to storage.");

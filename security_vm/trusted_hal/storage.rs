@@ -149,7 +149,7 @@ impl SecureStorage {
 ///
 /// This struct uses the RAII pattern as a safety guardrail. If a session with pending
 /// changes is dropped without being committed, the transaction is aborted and a warning is
-/// logged. To persist changes, you must explicitly call `.close()` or `.commit_if_dirty()`
+/// logged. To persist changes, you must explicitly call `.close()` or `.commit()`.
 #[derive(Debug)]
 #[must_use = "session changes are aborted if not explicitly committed"]
 pub struct Session {
@@ -208,27 +208,25 @@ impl Session {
     /// Commits all pending changes in the session unconditionally.
     ///
     /// This method consumes the session to prevent further operations.
-    ///
-    /// TODO(b/433726493): Investigate using `stageChangesForCommitOnAbUpdateComplete` for commit.
-    /// The API allows staging changes during an A/B update, which is safer than a direct commit.
     pub fn close(self) -> Result<()> {
         debug!("Committing all changes in the current session.");
-        self.inner.commitChanges()?;
-        self.is_dirty.store(false, Ordering::Relaxed);
+        self.commit()?;
         Ok(())
     }
 
     /// Commits the transaction only if changes have been made.
     ///
-    /// This method consumes the session to prevent further operations.
-    pub fn commit_if_dirty(self) -> Result<()> {
+    /// TODO(b/433726493): Investigate using `stageChangesForCommitOnAbUpdateComplete` for commit.
+    /// The API allows staging changes during an A/B update, which is safer than a direct commit.
+    pub fn commit(&self) -> Result<()> {
         if self.is_dirty.load(Ordering::Relaxed) {
             debug!("Session is dirty, committing changes.");
-            self.close()
+            self.inner.commitChanges()?;
+            self.is_dirty.store(false, Ordering::Relaxed);
         } else {
             debug!("Session is clean, commit skipped.");
-            Ok(())
         }
+        Ok(())
     }
 }
 
