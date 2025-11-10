@@ -17,6 +17,7 @@
 //! Implementation of `DeviceHmac` trait for the KeyMint Security VM.
 
 use super::common::KmResult;
+use super::trusted_hal::new_hw_crypto_key;
 use hwcrypto_thal::{self, HwCryptoKey, KeySlot, OpaqueKey};
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::DeviceHmac;
@@ -44,8 +45,7 @@ pub struct VmDeviceHmac {
 impl DeviceHmac for VmDeviceHmac {
     fn hmac(&self, _imp: &dyn crypto::Hmac, data: &[u8]) -> KmResult<Vec<u8>> {
         let cached = self.cache.get_or_try_init::<_, kmr_common::Error>(|| {
-            let hw_crypto_key =
-                HwCryptoKey::new().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+            let hw_crypto_key = new_hw_crypto_key()?;
             let authtoken_hmac_key = hw_crypto_key
                 .get_keyslot_data(KeySlot::KEYMINT_SHARED_HMAC_KEY)
                 .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
