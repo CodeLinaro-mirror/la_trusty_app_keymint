@@ -85,12 +85,7 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
         let file_name = frp_data_file_name(key);
-        let file = match session.open_file(&file_name, &OPEN_EXISTING_FOR_READ_ONLY) {
-            Ok(file) => file,
-            Err(Error::FileNotFound(_)) => return Ok(None),
-            Err(e) => return Err(frp_err!(Failed, "open_file: data (read): {e:?}")),
-        };
-        file.read_all().map(Some).map_err(|e| frp_err!(Failed, "read_all: {e:?}"))
+        session.read_file(&file_name).map_err(|e| frp_err!(Failed, "read_file for data: {:?}", e))
     }
 
     fn delete_data(&mut self, key: &str) -> KmResult<()> {
