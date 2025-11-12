@@ -22,7 +22,7 @@ pub(crate) mod keys;
 
 use super::common::KmResult;
 use android_hardware_security_see_devicestate::aidl::android::hardware::security::see::devicestate::IDeviceState::IDeviceState;
-use android_hardware_security_see_hwcrypto::binder::{self, Strong};
+use android_hardware_security_see_devicestate::binder::{Result, Strong};
 use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
     ISecureStorage::ISecureStorage
 };
@@ -39,7 +39,7 @@ const DEFAULT_SECURE_STORAGE_SERVICE_NAME: &str =
 /// Creates a new IDeviceState binder
 ///
 /// This is a convenience function that connects to the `IDeviceState` service
-pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>, binder::Status> {
+pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>> {
     Ok(wait_for_interface::<dyn IDeviceState>(DEVICE_STATE_SERVICE_NAME)?)
 }
 
