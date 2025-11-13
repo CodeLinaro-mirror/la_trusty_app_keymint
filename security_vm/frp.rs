@@ -38,10 +38,9 @@ impl kmr_ta::device::FrpSecretStorage for VmFrpSecretStorage {
         info!("Storing FRP secret...");
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
-        let file = session.open_file(FRP_SECRET_FILE_NAME, &OPEN_READ_WRITE).map_err(|e| {
-            frp_err!(Failed, "open file '{FRP_SECRET_FILE_NAME}' for writing: {e:?}")
-        })?;
-        file.write_all_at(0, &secret).map_err(|e| frp_err!(Failed, "write_all_at: {e:?}"))?;
+        session
+            .write_file(FRP_SECRET_FILE_NAME, &secret, &OPEN_READ_WRITE)
+            .map_err(|e| frp_err!(Failed, "write_file: {:?}", e))?;
         session.close().map_err(|e| frp_err!(Failed, "close: {e:?}"))
     }
 
@@ -76,10 +75,9 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
         let file_name = frp_data_file_name(key);
         let session = new_tamper_proof_early_persistent_fs_session()
             .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
-        let file = session
-            .open_file(&file_name, &OPEN_READ_WRITE)
-            .map_err(|e| frp_err!(Failed, "open_file: data (write): {e:?}"))?;
-        file.write_all_at(0, data).map_err(|e| frp_err!(Failed, "write_all_at: {e:?}"))?;
+        session
+            .write_file(&file_name, data, &OPEN_READ_WRITE)
+            .map_err(|e| frp_err!(Failed, "write_file for data: {:?}", e))?;
         session.close().map_err(|e| frp_err!(Failed, "close: {e:?}"))
     }
 

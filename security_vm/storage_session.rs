@@ -51,10 +51,8 @@ impl StorageSession for VmStorageSession {
 
     fn write_all(&self, path: &str, data: &[u8]) -> KmResult<()> {
         self.session
-            .open_file(path, &OPEN_READ_WRITE)
-            .and_then(|file| file.write_all_at(0, data))
-            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
-        Ok(())
+            .write_file(path, data, &OPEN_READ_WRITE)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 
     fn delete_file(&self, path: &str) -> KmResult<()> {
