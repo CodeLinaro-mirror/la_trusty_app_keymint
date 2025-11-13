@@ -16,6 +16,7 @@
 
 //! Provides the `IProvisioning` binder implementation for the KeyMint TA.
 
+use super::trusted_hal;
 use crate::secure_storage_manager;
 use android_trusty_provisioning::aidl::android::trusty::provisioning::IProvisioning::{
     BnProvisioning, IProvisioning,
@@ -41,7 +42,14 @@ impl VmProvisioning {
 
 impl IProvisioning for VmProvisioning {
     fn provisionAttestationIds(&self, attest_ids: &AttestationIds) -> binder::Result<()> {
-        // TODO(b/454389451): Check if provisioning is allowed before provisioning.
+        let device_state = trusted_hal::new_device_state()?;
+        if !device_state.provisioningAllowed()? {
+            return Err(binder::Status::new_exception_str(
+                binder::ExceptionCode::ILLEGAL_STATE,
+                Some("provisioning is not allowed!"),
+            ));
+        }
+
         secure_storage_manager::provision_attestation_ids(attest_ids.into()).map_err(|e| {
             binder::Status::new_exception_str(
                 binder::ExceptionCode::TRANSACTION_FAILED,

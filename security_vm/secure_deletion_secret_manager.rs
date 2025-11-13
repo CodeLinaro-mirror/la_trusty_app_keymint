@@ -129,7 +129,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
 
         // 3. Commit the transaction. If it fails, invalidate the FRS cache to prevent a
         //    stale state where the cache holds an FRS that was never persisted.
-        session.commit().map_err(|e| {
+        session.close().map_err(|e| {
             self.factory_reset_secret.borrow_mut().take();
             km_err!(SecureHwCommunicationFailed, "failed to commit new secret: {e:?}")
         })?;

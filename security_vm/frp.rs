@@ -38,7 +38,7 @@ impl kmr_ta::device::FrpSecretStorage for VmFrpSecretStorage {
                 frp_err!(Failed, "open file '{FRP_SECRET_FILE_NAME}' for writing: {e:?}")
             })?;
         file.write_all_at(0, &secret).map_err(|e| frp_err!(Failed, "write_all_at: {e:?}"))?;
-        session.commit().map_err(|e| frp_err!(Failed, "commit: {e:?}"))
+        session.close().map_err(|e| frp_err!(Failed, "close: {e:?}"))
     }
 
     fn retrieve_secret(&self) -> KmResult<[u8; 32]> {
@@ -74,7 +74,7 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
             .open_file(&file_name, &storage::OPEN_READ_WRITE)
             .map_err(|e| frp_err!(Failed, "open_file: data (write): {e:?}"))?;
         file.write_all_at(0, data).map_err(|e| frp_err!(Failed, "write_all_at: {e:?}"))?;
-        session.commit().map_err(|e| frp_err!(Failed, "commit: {e:?}"))
+        session.close().map_err(|e| frp_err!(Failed, "close: {e:?}"))
     }
 
     fn retrieve_data(&self, key: &str) -> KmResult<Option<Vec<u8>>> {
@@ -92,7 +92,7 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
         let file_name = frp_data_file_name(key);
         let session = new_tamper_proof_fs_session()?;
         session.delete_file(&file_name).map_err(|e| frp_err!(Failed, "delete_file: {e:?}"))?;
-        session.commit().map_err(|e| frp_err!(Failed, "commit: delete_data: {e:?}"))
+        session.close().map_err(|e| frp_err!(Failed, "close: delete_data: {e:?}"))
     }
 
     fn clear(&mut self) -> KmResult<()> {
