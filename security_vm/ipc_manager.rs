@@ -22,6 +22,8 @@ use super::hmac::VmDeviceHmac;
 use super::provisioning::VmProvisioning;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
+use core::cell::RefCell;
+use fragile::Fragile;
 use kmr_common::{crypto, km_err};
 use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo};
 use rpcbinder::RpcServer;
@@ -59,11 +61,13 @@ pub fn handle_port_connections(
     dev: kmr_ta::device::Implementation,
 ) -> KmResult<()> {
     let ta = keymint_ta(hw_info, rpc_info, imp, dev);
-    let vm_comm_service = VmCommService::new_binder(ta);
+    let shared_ta = Fragile::new(Rc::new(RefCell::new(ta)));
+
+    let vm_comm_service = VmCommService::new_binder(shared_ta.clone());
     let comm_service_rpc_server = RpcServer::new(vm_comm_service.as_binder());
     let km_comm_service = KmCommService(comm_service_rpc_server);
 
-    let vm_provisioning = VmProvisioning::new_binder();
+    let vm_provisioning = VmProvisioning::new_binder(shared_ta);
     let provisioning_rpc_server = RpcServer::new(vm_provisioning.as_binder());
     let km_provisioning = KmProvisioningService(provisioning_rpc_server);
 
