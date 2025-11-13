@@ -82,6 +82,14 @@ MODULE_LIBRARY_DEPS += \
 
 endif
 
+ifeq (true,$(call TOBOOL,$(KEYMINT_DESKTOP_TRUSTY)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="desktop_trusty"'
+
+MODULE_LIBRARY_DEPS += \
+	trusty/user/desktop/lib/keymint_ta
+endif
+
 ifeq (true,$(call TOBOOL,$(SECURE_STORAGE_USE_TDP)))
      MODULE_RUSTFLAGS += --cfg 'feature="ss_use_tdp"'
 endif
