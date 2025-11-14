@@ -86,7 +86,7 @@ impl VmRetrieveKeyMaterial {
             let policy = self.current_dice_policy_context()?;
             debug!("Generated new DICE policy of size {} bytes.", policy.len());
             file.write_all_at(0, &policy)?;
-            session.commit()?;
+            session.close()?;
             info!("Successfully stored new DICE policy.");
             Ok(policy)
         } else {
