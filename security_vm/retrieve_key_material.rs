@@ -22,12 +22,13 @@
 
 use super::common::{Context, KmResult};
 use super::trusted_hal::keys::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResult};
-use super::trusted_hal::storage::{self, SecureStorage};
+use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
 use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
 use alloc::boxed::Box;
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::{DeviceHmac, RetrieveKeyMaterial};
 use log::{debug, info};
+use secure_storage_aidl_wrapper::file::OPEN_READ_WRITE;
 use serde::{Deserialize, Serialize};
 
 const ROOT_KEK_CONTEXT: &[u8] = b"trusty_km_root_kek_v1";
@@ -78,19 +79,23 @@ impl VmRetrieveKeyMaterial {
     }
 
     fn get_or_create_unique_id_dice_policy(&self) -> KmResult<Vec<u8>> {
-        let session = SecureStorage::connect()?.start_session(&storage::TAMPER_PROOF_FS)?;
-        let file = session.open_file(UNIQUE_ID_KEY_DICE_POLICY_FILE, &storage::OPEN_READ_WRITE)?;
+        let session = new_tamper_proof_early_persistent_fs_session()?;
+        let file = session
+            .open_file(UNIQUE_ID_KEY_DICE_POLICY_FILE, &OPEN_READ_WRITE)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
 
-        if file.is_empty()? {
+        if file.is_empty().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))? {
             info!("No DICE policy found in storage; generating and storing a new one.");
             let policy = self.current_dice_policy_context()?;
             debug!("Generated new DICE policy of size {} bytes.", policy.len());
-            file.write_all_at(0, &policy)?;
-            session.close()?;
+            file.write_all_at(0, &policy)
+                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+            session.close().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
             info!("Successfully stored new DICE policy.");
             Ok(policy)
         } else {
-            let policy = file.read_all()?;
+            let policy =
+                file.read_all().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
             debug!("Read DICE policy of size {} bytes from storage.", policy.len());
             Ok(policy)
         }
