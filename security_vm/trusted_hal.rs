@@ -19,18 +19,37 @@
 // TODO(b/438121485): Factor out trusted hal wrapper of keymint into a
 // reusable rust crate
 pub(crate) mod keys;
-pub(crate) mod storage;
 
+use super::common::KmResult;
 use android_hardware_security_see_devicestate::aidl::android::hardware::security::see::devicestate::IDeviceState::IDeviceState;
-use android_hardware_security_see_hwcrypto::binder::{self, Strong};
+use android_hardware_security_see_devicestate::binder::{Result, Strong};
+use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
+    ISecureStorage::ISecureStorage
+};
+use secure_storage_aidl_wrapper::session::{Session, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
+use kmr_common::km_err;
 use service_manager::wait_for_interface;
 
 const DEVICE_STATE_SERVICE_NAME: &str =
     "android.hardware.security.see.devicestate.IDeviceState/default";
 
+const DEFAULT_SECURE_STORAGE_SERVICE_NAME: &str =
+    "android.hardware.security.see.storage.ISecureStorage/default";
+
 /// Creates a new IDeviceState binder
 ///
 /// This is a convenience function that connects to the `IDeviceState` service
-pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>, binder::Status> {
+pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>> {
     Ok(wait_for_interface::<dyn IDeviceState>(DEVICE_STATE_SERVICE_NAME)?)
+}
+
+/// Creates a new transactional session for the tamper-proof filesystem.
+///
+/// This is a convenience function that connects to the `ISecureStorage` service
+/// and starts a session with predefined tamper-proof properties.
+pub(super) fn new_tamper_proof_early_persistent_fs_session() -> KmResult<Session> {
+    let storage = wait_for_interface::<dyn ISecureStorage>(DEFAULT_SECURE_STORAGE_SERVICE_NAME)
+        .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+    Session::new(&storage, &TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS)
+        .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
 }

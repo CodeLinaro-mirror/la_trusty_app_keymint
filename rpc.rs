@@ -25,22 +25,28 @@ use kmr_ta::device::{
 use kmr_ta::rkp::serialize_cbor;
 use kmr_wire::{cbor::value::Value, rpc};
 
-// SignerName is a string identifier that indicates both the signing authority
-// as well as the format of the UdsCertChain
-const SIGNER_NAME: &str = "GSMIRkpSecp384r1";
-
 pub struct TrustyRpc {
     /// A randomly generated, ephemeral key for HMAC operations.
     /// When KeyMint is running in a VM, this key is generated once upon instantiation
     /// (usually once per-boot).
     ephemeral_hmac_key: [u8; 32],
+    /// SignerName is a string identifier that indicates both the signing
+    /// authority as well as the format of the UdsCertChain.
+    uds_signer_name: &'static str,
 }
 
 impl TrustyRpc {
+    /// Create a new `TrustyRpc` with the default `GSMIRkpSecp384r1` UDS signer
+    /// name.
     pub fn new(rng: &mut dyn crypto::Rng) -> Self {
+        Self::new_with_signer_name(rng, "GSMIRkpSecp384r1")
+    }
+
+    /// Create a new `TrustyRpc` with the provided `uds_signer_name`.
+    pub fn new_with_signer_name(rng: &mut dyn crypto::Rng, uds_signer_name: &'static str) -> Self {
         let mut ephemeral_hmac_key = [0u8; 32];
         rng.fill_bytes(&mut ephemeral_hmac_key);
-        Self { ephemeral_hmac_key }
+        Self { ephemeral_hmac_key, uds_signer_name }
     }
 }
 
@@ -76,7 +82,7 @@ impl RetrieveRpcArtifacts for TrustyRpc {
                     .map(|cert| Value::Bytes(cert.encoded_certificate))
                     .collect::<Vec<_>>();
                 serialize_cbor(&Value::Map(vec![(
-                    Value::Text(SIGNER_NAME.to_string()),
+                    Value::Text(self.uds_signer_name.to_string()),
                     Value::Array(encoded_certs),
                 )]))
             }
