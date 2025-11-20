@@ -20,18 +20,19 @@
 //! that understands the layout of the secure deletion secret file.
 
 use super::common::KmResult;
-use super::trusted_hal::storage::{self, SecureStorage};
+use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
 use crate::consts::secure_deletion_secret::{
     max_secret_file_size, BLOCK_SIZE, FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE,
     IN_USE_FLAG, SECRET_SIZE, SECURE_DELETION_SECRET_FILENAME,
-};
-use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
-    Filesystem::Filesystem,
 };
 use core::cmp;
 use core::debug_assert;
 use kmr_common::{crypto, keyblob::SecureDeletionSlot, km_err};
 use log::{debug, error, warn};
+use secure_storage_aidl_wrapper::{
+    file::{File, OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE},
+    session::Session,
+};
 use zeroize::Zeroizing;
 
 /// The factory reset secret occupies the first two slots, so the first
@@ -49,14 +50,15 @@ pub(crate) fn create_and_mark_secret(rng: &mut dyn crypto::Rng) -> SecureDeletio
     secret
 }
 
-/// A high-level wrapper around a `trusted_hal::storage::File` for secure storage operations.
-pub(crate) struct SecretFile<'a>(storage::File<'a>);
+/// A high-level wrapper around a `secure_storage_aidl_wrapper::file::File` for secure storage
+/// operations.
+pub(crate) struct SecretFile<'a>(File<'a>);
 
 impl<'a> SecretFile<'a> {
     /// Opens or creates the secret file for writing, creating it if it doesn't exist.
-    pub(crate) fn open_write(session: &'a storage::Session) -> KmResult<Self> {
+    pub(crate) fn open_write(session: &'a Session) -> KmResult<Self> {
         session
-            .open_file(SECURE_DELETION_SECRET_FILENAME, &storage::OPEN_READ_WRITE)
+            .open_file(SECURE_DELETION_SECRET_FILENAME, &OPEN_READ_WRITE)
             .map_err(|e| {
                 km_err!(
                     SecureHwCommunicationFailed,
@@ -67,9 +69,9 @@ impl<'a> SecretFile<'a> {
     }
 
     /// Opens the secret file for reading. Fails if it doesn't exist.
-    pub(crate) fn open_read(session: &'a storage::Session) -> KmResult<Self> {
+    pub(crate) fn open_read(session: &'a Session) -> KmResult<Self> {
         session
-            .open_file(SECURE_DELETION_SECRET_FILENAME, &storage::OPEN_READ_ONLY)
+            .open_file(SECURE_DELETION_SECRET_FILENAME, &OPEN_EXISTING_FOR_READ_ONLY)
             .map_err(|e| {
                 km_err!(SecureHwCommunicationFailed, "failed to open secret file for read: {e:?}")
             })
@@ -77,7 +79,7 @@ impl<'a> SecretFile<'a> {
     }
 
     pub(crate) fn is_empty(&self) -> KmResult<bool> {
-        Ok(self.0.is_empty()?)
+        self.0.is_empty().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 
     pub(crate) fn read_factory_reset_secret(&self) -> KmResult<FactoryResetSecret> {
@@ -90,7 +92,7 @@ impl<'a> SecretFile<'a> {
 
     pub(crate) fn write_factory_reset_secret(&self, secret: &FactoryResetSecret) -> KmResult<()> {
         self.0.write_all_at(FACTORY_RESET_SECRET_POS, secret.as_ref()).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "failed ti write factory reset secret: {e:?}")
+            km_err!(SecureHwCommunicationFailed, "failed to write factory reset secret: {e:?}")
         })
     }
 
@@ -120,7 +122,8 @@ impl<'a> SecretFile<'a> {
         is_upgrade: bool,
     ) -> KmResult<SecureDeletionSlot> {
         let max_file_size = max_secret_file_size(is_upgrade);
-        let current_file_size = self.0.get_size()?;
+        let current_file_size =
+            self.0.get_size().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
         let scan_limit = cmp::min(max_file_size, current_file_size);
 
         // 1. Try to find an existing empty slot first.
@@ -145,7 +148,7 @@ impl<'a> SecretFile<'a> {
         debug!(
             "No empty slots found; resizing secrets file from {current_file_size} to {new_size}"
         );
-        self.0.set_size(new_size)?;
+        self.0.set_size(new_size).map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
 
         // The new slot is the one at the start of the newly allocated space.
         let new_slot_index = current_file_size / SECRET_SIZE;
@@ -156,7 +159,10 @@ impl<'a> SecretFile<'a> {
     fn find_empty_slot_within(&self, scan_limit: usize) -> KmResult<Option<SecureDeletionSlot>> {
         // To optimize I/O, we read the file in `BLOCK_SIZE` chunks.
         for block_offset in (0..scan_limit).step_by(BLOCK_SIZE) {
-            let block = self.0.read_all_at(block_offset, BLOCK_SIZE)?;
+            let block = self
+                .0
+                .read_all_at(block_offset, BLOCK_SIZE)
+                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
             if let Some(slot) = Self::scan_block_for_empty_slot(&block, block_offset)? {
                 return Ok(Some(slot));
             }
@@ -212,17 +218,19 @@ fn to_secret_pos(slot: SecureDeletionSlot) -> KmResult<usize> {
 }
 
 /// Deletes a secret at a given slot by zeroizing it.
-pub(crate) fn delete_secret(slot: SecureDeletionSlot, file_system: &Filesystem) -> KmResult<()> {
-    let session = SecureStorage::connect()?.start_session(file_system)?;
+pub(crate) fn delete_secret(slot: SecureDeletionSlot) -> KmResult<()> {
+    let session = new_tamper_proof_early_persistent_fs_session()?;
     let file = SecretFile::open_write(&session)?;
     let zeroed_secret = SecureDeletionSecret::default();
     file.write_secret(slot, &zeroed_secret)?;
-    Ok(session.close()?)
+    session.close().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
 }
 
 /// Deletes the entire secret file.
-pub(crate) fn delete_all(file_system: &Filesystem) -> KmResult<()> {
-    let session = SecureStorage::connect()?.start_session(file_system)?;
-    session.delete_file(SECURE_DELETION_SECRET_FILENAME)?;
-    Ok(session.close()?)
+pub(crate) fn delete_all() -> KmResult<()> {
+    let session = new_tamper_proof_early_persistent_fs_session()?;
+    session
+        .delete_file(SECURE_DELETION_SECRET_FILENAME)
+        .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+    session.close().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
 }

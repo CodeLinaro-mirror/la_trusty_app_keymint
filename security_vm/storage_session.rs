@@ -17,44 +17,40 @@
 //! An implementation of the `StorageSession` trait using Trusted HAL.
 
 use super::common::KmResult;
-use super::trusted_hal::storage::{self, new_tamper_proof_fs_session, Error};
+use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
 use crate::secure_storage_manager::StorageSession;
 use alloc::boxed::Box;
+use kmr_common::km_err;
+use secure_storage_aidl_wrapper::{file::OPEN_READ_WRITE, session::Session};
 
 /// A storage session that uses the `ISecureStorage` Trusted HAL.
 pub(crate) struct VmStorageSession {
-    session: storage::Session,
+    session: Session,
 }
 
 impl VmStorageSession {
     pub(crate) fn new() -> KmResult<Self> {
-        let session = new_tamper_proof_fs_session()?;
+        let session = new_tamper_proof_early_persistent_fs_session()?;
         Ok(Self { session })
     }
 }
 
 impl StorageSession for VmStorageSession {
     fn read_all(&self, path: &str) -> KmResult<Option<Vec<u8>>> {
-        let file = match self.session.open_file(path, &storage::OPEN_READ_ONLY) {
-            Ok(file) => file,
-            Err(Error::FileNotFound(_)) => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-        Ok(file.read_all().map(Some)?)
+        self.session.read_file(path).map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 
     fn write_all(&self, path: &str, data: &[u8]) -> KmResult<()> {
         self.session
-            .open_file(path, &storage::OPEN_READ_WRITE)
-            .and_then(|file| file.write_all_at(0, data))?;
-        Ok(())
+            .write_file(path, data, &OPEN_READ_WRITE)
+            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 
     fn delete_file(&self, path: &str) -> KmResult<()> {
-        Ok(self.session.delete_file(path)?)
+        self.session.delete_file(path).map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 
     fn commit(self: Box<Self>) -> KmResult<()> {
-        Ok(self.session.close()?)
+        self.session.close().map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
     }
 }
