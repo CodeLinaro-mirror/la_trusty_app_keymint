@@ -16,7 +16,10 @@
 
 //! Provides a safe wrapper for the `IHwCryptoKey` AIDL interface.
 extern crate alloc;
+extern crate once_cell;
+
 mod error;
+mod hmac;
 
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
     types::{HmacOperationParameters::HmacOperationParameters, OperationData::OperationData},
@@ -40,6 +43,7 @@ pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::securit
     IHwCryptoKey,
 };
 pub use error::{Error, Result};
+pub use hmac::HwCryptoHmac;
 
 /// A strong reference to an opaque hardware-bound key.
 pub type OpaqueKey = Strong<dyn IOpaqueKey>;
