@@ -64,6 +64,23 @@ impl From<&crate::security_vm::AttestationIds> for AttestationIdsWrapper {
     }
 }
 
+#[cfg(feature = "security_vm_km_w_trusted_hal")]
+impl From<AttestationIdsWrapper> for crate::security_vm::AttestationIds {
+    fn from(attest_ids: AttestationIdsWrapper) -> Self {
+        crate::security_vm::AttestationIds {
+            brand: attest_ids.wire_info.brand.clone(),
+            device: attest_ids.wire_info.device.clone(),
+            product: attest_ids.wire_info.product.clone(),
+            serial: attest_ids.wire_info.serial.clone(),
+            imei: attest_ids.wire_info.imei.clone(),
+            imei2: attest_ids.wire_info.imei2.clone(),
+            meid: attest_ids.wire_info.meid.clone(),
+            manufacturer: attest_ids.wire_info.manufacturer.clone(),
+            model: attest_ids.wire_info.model.clone(),
+        }
+    }
+}
+
 impl From<keymaster_attributes::AttestationIds> for AttestationIdsWrapper {
     fn from(mut attest_ids: keymaster_attributes::AttestationIds) -> Self {
         let brand = attest_ids.take_brand();
