@@ -29,10 +29,7 @@ use core::cmp;
 use core::debug_assert;
 use kmr_common::{crypto, keyblob::SecureDeletionSlot, km_err};
 use log::{debug, error, warn};
-use secure_storage_aidl_wrapper::{
-    file::{File, OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE},
-    session::Session,
-};
+use secure_storage_aidl_wrapper::{File, Session, OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE};
 use zeroize::Zeroizing;
 
 /// The factory reset secret occupies the first two slots, so the first

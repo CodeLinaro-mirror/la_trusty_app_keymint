@@ -25,7 +25,7 @@ use android_hardware_security_see_devicestate::binder::{Result, Strong};
 use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
     ISecureStorage::ISecureStorage
 };
-use secure_storage_aidl_wrapper::session::{Session, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
+use secure_storage_aidl_wrapper::{Session, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
 use kmr_common::km_err;
 use service_manager::wait_for_interface;
 use hwcrypto_thal::{HwCryptoKey, IHwCryptoKey};
