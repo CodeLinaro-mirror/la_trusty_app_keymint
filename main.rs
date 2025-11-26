@@ -97,8 +97,6 @@ fn main() {
             &mut TrustyRng::default(),
             "ChromeOS PCA v1",
         )),
-        frp_secret_storage: Some(Box::new(keymint::TrustyFrpSecretStorage)),
-        frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("handle_port_connections returned an error");
