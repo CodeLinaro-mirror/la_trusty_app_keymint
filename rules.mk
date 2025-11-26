@@ -65,17 +65,29 @@ MODULE_RUSTFLAGS += \
 MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	hardware/interfaces/security/see/devicestate/aidl \
+	trusty/kernel/lib/shared/android_firmware \
 	trusty/user/app/keymint/see/keymint/libs/lib-hwcrypto-thal \
 	trusty/user/base/interface/commservice/aidl \
 	trusty/user/base/interface/provisioning/aidl \
 	trusty/user/base/lib/secure-storage-aidl-wrapper-rust \
 	trusty/user/base/lib/service_manager/client \
+	trusty/user/base/lib/vmm_obj/rust \
 	$(call FIND_CRATE,ciborium) \
 	$(call FIND_CRATE,fragile) \
+	$(call FIND_CRATE,hex) \
 	$(call FIND_CRATE,once_cell) \
 	$(call FIND_CRATE,serde) \
 	$(call FIND_CRATE,thiserror) \
+	$(call FIND_CRATE,zerocopy) \
 
+endif
+
+ifeq (true,$(call TOBOOL,$(KEYMINT_DESKTOP_TRUSTY)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="desktop_trusty"'
+
+MODULE_LIBRARY_DEPS += \
+	trusty/user/desktop/lib/keymint_ta
 endif
 
 ifeq (true,$(call TOBOOL,$(SECURE_STORAGE_USE_TDP)))

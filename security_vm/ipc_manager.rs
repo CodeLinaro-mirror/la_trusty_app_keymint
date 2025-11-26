@@ -22,25 +22,117 @@ use super::hmac::VmDeviceHmac;
 use super::provisioning::VmProvisioning;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
+use android_firmware::AndroidFirmwareInfo;
 use core::cell::RefCell;
+use core::ffi::CStr;
 use fragile::Fragile;
-use kmr_common::{crypto, km_err};
+use kmr_common::{crypto, km_err, vec_try};
 use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo};
+use kmr_wire::keymint::{BootInfo, VerifiedBootState};
 use rpcbinder::RpcServer;
 use tipc::{service_dispatcher, wrap_service, Manager, PortCfg};
+use vmm_obj::get_vmm_obj;
+use zerocopy::FromBytes;
 
 const COMMSERVICE_PORT: &str = "com.android.trusty.keymint.commservice";
 const PROVISIONING_PORT: &str = "android.trusty.provisioning.IProvisioning/security_vm_keymint";
+
+fn get_field<'a>(
+    res: Result<Option<&'a CStr>, android_firmware::Error>,
+    name: &str,
+) -> KmResult<&'a CStr> {
+    res.map_err(|e| km_err!(SecureHwCommunicationFailed, "Error reading {}: {:?}", name, e))?
+        .ok_or_else(|| km_err!(SecureHwCommunicationFailed, "Missing mandatory field: {}", name))
+}
+
+fn boot_info_from_dt() -> KmResult<BootInfo> {
+    let android_firmware_data = get_vmm_obj(c"android,firmware").map_err(|e| {
+        km_err!(SecureHwCommunicationFailed, "Should be able get android firmware data: {:?}", e)
+    })?;
+
+    let af = AndroidFirmwareInfo::ref_from_bytes(&android_firmware_data).map_err(|e| {
+        km_err!(SecureHwCommunicationFailed, "Failed to create AndroidFirmwareInfo: {:?}", e)
+    })?;
+
+    let device_state_cstr = get_field(af.device_state(), "device_state")?;
+    let device_boot_locked = match device_state_cstr.to_bytes() {
+        b"locked" => true,
+        b"unlocked" => false,
+        _ => {
+            return Err(km_err!(
+                SecureHwCommunicationFailed,
+                "Unknown device_state value: {:?}",
+                device_state_cstr
+            ))
+        }
+    };
+
+    let vb_state_cstr = get_field(af.verified_boot_state(), "verified_boot_state")?;
+    let verified_boot_state = match vb_state_cstr.to_bytes() {
+        b"green" => VerifiedBootState::Verified,
+        b"yellow" => VerifiedBootState::SelfSigned,
+        // TODO(b/354939828): Change the state "fake" to "orange" for DT on QEMU
+        b"orange" | b"fake" => VerifiedBootState::Unverified,
+        b"red" => VerifiedBootState::Failed,
+        _ => {
+            return Err(km_err!(
+                SecureHwCommunicationFailed,
+                "Unknown verified_boot_state value: {:?}",
+                vb_state_cstr
+            ))
+        }
+    };
+
+    let vb_hash_cstr = get_field(af.vbmeta_digest(), "vbmeta_digest")?;
+    let verified_boot_hash = parse_hex_cstr(vb_hash_cstr, "vbmeta_digest")?;
+
+    let vb_key_cstr = get_field(af.vbmeta_public_key_digest(), "vbmeta_public_key_digest")?;
+    let verified_boot_key = parse_hex_cstr(vb_key_cstr, "vbmeta_public_key_digest")?;
+
+    // Note: The AndroidFirmwareInfo struct provided does NOT expose a patchlevel field.
+    // TODO(b/461481417): Investigate and ensure a valid boot_patchlevel is provided to meet
+    // Keymint requirements
+    let boot_patchlevel = 0;
+
+    Ok(BootInfo {
+        verified_boot_key,
+        device_boot_locked,
+        verified_boot_state,
+        verified_boot_hash,
+        boot_patchlevel,
+    })
+}
+
+fn parse_hex_cstr(cstr: &CStr, name: &str) -> KmResult<Vec<u8>> {
+    let hex_str = cstr
+        .to_str()
+        .map_err(|e| km_err!(InvalidArgument, "{name}: Hex string is not valid UTF-8: {e}"))?;
+
+    if hex_str.len() % 2 != 0 {
+        return Err(km_err!(
+            InvalidArgument,
+            "{name}: Hex string has odd length: {}",
+            hex_str.len()
+        ));
+    }
+    let mut bytes = vec_try![0u8; hex_str.len() / 2]?;
+    hex::decode_to_slice(hex_str, &mut bytes)
+        .map_err(|e| km_err!(InvalidArgument, "{name} has invalid hex string: {e}"))?;
+    Ok(bytes)
+}
 
 fn keymint_ta(
     hw_info: HardwareInfo,
     rpc_info: RpcInfo,
     imp: crypto::Implementation,
     dev: device::Implementation,
-) -> KeyMintTa {
+) -> KmResult<KeyMintTa> {
     let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
     ta.set_device_hmac(Box::new(VmDeviceHmac::default()));
-    ta
+
+    let boot_info = boot_info_from_dt()?;
+    ta.set_boot_info(boot_info)?;
+    Ok(ta)
 }
 
 service_dispatcher! {
@@ -60,7 +152,7 @@ pub fn handle_port_connections(
     imp: crypto::Implementation,
     dev: kmr_ta::device::Implementation,
 ) -> KmResult<()> {
-    let ta = keymint_ta(hw_info, rpc_info, imp, dev);
+    let ta = keymint_ta(hw_info, rpc_info, imp, dev)?;
     let shared_ta = Fragile::new(Rc::new(RefCell::new(ta)));
 
     let vm_comm_service = VmCommService::new_binder(shared_ta.clone());
