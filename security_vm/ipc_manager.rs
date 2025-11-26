@@ -71,8 +71,7 @@ fn boot_info_from_dt() -> KmResult<BootInfo> {
     let verified_boot_state = match vb_state_cstr.to_bytes() {
         b"green" => VerifiedBootState::Verified,
         b"yellow" => VerifiedBootState::SelfSigned,
-        // TODO(b/354939828): Change the state "fake" to "orange" for DT on QEMU
-        b"orange" | b"fake" => VerifiedBootState::Unverified,
+        b"orange" => VerifiedBootState::Unverified,
         b"red" => VerifiedBootState::Failed,
         _ => {
             return Err(km_err!(
