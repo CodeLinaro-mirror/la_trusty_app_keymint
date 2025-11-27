@@ -15,9 +15,14 @@
 */
 
 //! Provides a safe wrapper for the `IHwCryptoKey` AIDL interface.
+#![no_std]
+
 extern crate alloc;
 extern crate once_cell;
 
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 mod error;
 mod hmac;
 
