@@ -23,7 +23,6 @@ use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::s
     IHwCryptoKey::{
         ClearKeyPolicy::ClearKeyPolicy, DerivedKey::DerivedKey,
         DerivedKeyParameters::DerivedKeyParameters, DerivedKeyPolicy::DerivedKeyPolicy,
-        IHwCryptoKey,
     },
     IOpaqueKey::IOpaqueKey,
     OperationParameters::OperationParameters,
@@ -34,8 +33,6 @@ use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::s
 };
 use android_hardware_security_see_hwcrypto::binder::{self, Strong};
 use core::num::TryFromIntError;
-use log::debug;
-use service_manager::wait_for_interface;
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -107,13 +104,11 @@ pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::securit
     DiceBoundDerivationKey::DiceBoundDerivationKey,
     DiceBoundKeyResult::DiceBoundKeyResult,
     KeySlot::KeySlot,
+    IHwCryptoKey,
 };
 
 /// A strong reference to an opaque hardware-bound key.
 pub type OpaqueKey = Strong<dyn IOpaqueKey>;
-
-const HW_CRYPTO_KEY_SERVICE_NAME: &str =
-    "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 
 /// A client for the `IHwCryptoKey` Trusted HAL.
 ///
@@ -126,11 +121,9 @@ pub struct HwCryptoKey {
 }
 
 impl HwCryptoKey {
-    /// Establishes a connection to the `IHwCryptoKey` service.
-    pub fn new() -> Result<Self> {
-        let inner = wait_for_interface::<dyn IHwCryptoKey>(HW_CRYPTO_KEY_SERVICE_NAME)?;
-        debug!("Successfully connected to {HW_CRYPTO_KEY_SERVICE_NAME} service.");
-        Ok(Self { inner })
+    /// Creates a new `HwCryptoKey` client from an existing `IHwCryptoKey` strong reference.
+    pub fn new(inner: Strong<dyn IHwCryptoKey>) -> Self {
+        Self { inner }
     }
 
     /// Returns the client current DICE policy.

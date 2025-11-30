@@ -18,7 +18,6 @@
 
 // TODO(b/438121485): Factor out trusted hal wrapper of keymint into a
 // reusable rust crate
-pub(crate) mod keys;
 
 use super::common::KmResult;
 use android_hardware_security_see_devicestate::aidl::android::hardware::security::see::devicestate::IDeviceState::IDeviceState;
@@ -29,12 +28,15 @@ use android_hardware_security_see_storage::aidl::android::hardware::security::se
 use secure_storage_aidl_wrapper::session::{Session, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
 use kmr_common::km_err;
 use service_manager::wait_for_interface;
+use hwcrypto_thal::{HwCryptoKey, IHwCryptoKey};
 
 const DEVICE_STATE_SERVICE_NAME: &str =
     "android.hardware.security.see.devicestate.IDeviceState/default";
 
 const DEFAULT_SECURE_STORAGE_SERVICE_NAME: &str =
     "android.hardware.security.see.storage.ISecureStorage/default";
+const HW_CRYPTO_KEY_SERVICE_NAME: &str =
+    "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 
 /// Creates a new IDeviceState binder
 ///
@@ -52,4 +54,10 @@ pub(super) fn new_tamper_proof_early_persistent_fs_session() -> KmResult<Session
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
     Session::new(&storage, &TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS)
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
+}
+
+pub(super) fn new_hw_crypto_key() -> KmResult<HwCryptoKey> {
+    let hw_crypto_key_service = wait_for_interface::<dyn IHwCryptoKey>(HW_CRYPTO_KEY_SERVICE_NAME)
+        .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
+    Ok(HwCryptoKey::new(hw_crypto_key_service))
 }

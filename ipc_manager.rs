@@ -557,7 +557,7 @@ fn keymint_ta(
     ta
 }
 
-#[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
+#[cfg(all(not(feature = "security_vm_km_w_trusted_hal"), not(feature = "desktop_trusty")))]
 fn keymint_ta(
     hw_info: HardwareInfo,
     rpc_info: RpcInfo,
@@ -572,6 +572,9 @@ fn keymint_ta(
         vec![kmr_ta::KeyMintHalVersion::V4, kmr_ta::KeyMintHalVersion::V5],
     )
 }
+
+#[cfg(feature = "desktop_trusty")]
+use desktop_keymint::keymint_ta;
 
 /// Main loop handler for the KeyMint TA.
 pub fn handle_port_connections(

@@ -25,6 +25,5 @@ MODULE_LIBRARY_DEPS += \
     $(call FIND_CRATE,thiserror) \
     trusty/user/app/sample/hwcryptohal/aidl/rust \
     trusty/user/base/lib/keymint-rust/common \
-    trusty/user/base/lib/service_manager/client \
 
 include make/library.mk
