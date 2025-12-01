@@ -28,7 +28,7 @@ use hwcrypto_thal::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResul
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::{DeviceHmac, RetrieveKeyMaterial};
 use log::{debug, info};
-use secure_storage_aidl_wrapper::file::OPEN_READ_WRITE;
+use secure_storage_aidl_wrapper::OPEN_READ_WRITE;
 use serde::{Deserialize, Serialize};
 
 const ROOT_KEK_CONTEXT: &[u8] = b"trusty_km_root_kek_v1";

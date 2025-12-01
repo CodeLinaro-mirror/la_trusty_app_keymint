@@ -17,7 +17,7 @@
 //! Provides the `IProvisioning` binder implementation for the KeyMint TA.
 
 use super::trusted_hal;
-use crate::secure_storage_manager;
+use crate::{attestation_ids, secure_storage_manager};
 use alloc::rc::Rc;
 use android_trusty_provisioning::aidl::android::trusty::provisioning::IProvisioning::{
     BnProvisioning, IProvisioning,
@@ -92,5 +92,18 @@ impl IProvisioning for VmProvisioning {
                 Some(format!("failed to provision attestation ids: {e:?}")),
             )
         })
+    }
+
+    fn getAttestationIds(&self) -> binder::Result<AttestationIds> {
+        let wrapper: attestation_ids::AttestationIdsWrapper =
+            secure_storage_manager::read_attestation_ids()
+                .map_err(|e| {
+                    binder::Status::new_exception_str(
+                        binder::ExceptionCode::TRANSACTION_FAILED,
+                        Some(format!("failed to fetch attestation IDs from secure storage: {e:?}")),
+                    )
+                })?
+                .into();
+        Ok(wrapper.into())
     }
 }

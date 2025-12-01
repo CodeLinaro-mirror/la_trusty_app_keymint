@@ -24,6 +24,5 @@ MODULE_SRCS := \
 MODULE_LIBRARY_DEPS += \
     $(call FIND_CRATE,thiserror) \
     trusty/user/app/sample/hwcryptohal/aidl/rust \
-    trusty/user/base/lib/keymint-rust/common \
 
 include make/library.mk
