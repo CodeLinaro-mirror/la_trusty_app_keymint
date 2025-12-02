@@ -21,7 +21,7 @@ use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
 use crate::secure_storage_manager::StorageSession;
 use alloc::boxed::Box;
 use kmr_common::km_err;
-use secure_storage_aidl_wrapper::{file::OPEN_READ_WRITE, session::Session};
+use secure_storage_aidl_wrapper::{Session, OPEN_READ_WRITE};
 
 /// A storage session that uses the `ISecureStorage` Trusted HAL.
 pub(crate) struct VmStorageSession {
