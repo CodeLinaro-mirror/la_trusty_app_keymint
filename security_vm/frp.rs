@@ -24,10 +24,7 @@ use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
 use crate::consts::frp::{frp_data_file_name, FRP_DATA_FILE_PREFIX, FRP_SECRET_FILE_NAME};
 use kmr_common::frp_err;
 use log::info;
-use secure_storage_aidl_wrapper::{
-    error::Error,
-    file::{OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE},
-};
+use secure_storage_aidl_wrapper::{Error, OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE};
 
 /// An implementation of `FrpSecretStorage` for the KeyMint in VM that uses the `ISecureStorage`
 /// Trusted HAL.
