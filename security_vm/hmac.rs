@@ -18,42 +18,25 @@
 
 use super::common::KmResult;
 use super::trusted_hal::new_hw_crypto_key;
-use hwcrypto_thal::{self, HwCryptoKey, KeySlot, OpaqueKey};
+use hwcrypto_thal::HwCryptoHmac;
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::DeviceHmac;
-use once_cell::sync::OnceCell;
 
-#[derive(Debug)]
-struct CachedKeyData {
-    hw_crypto_key: HwCryptoKey,
+/// Implementation of DeviceHmac using the HwCryptoHmac backed by IHwCryptoKey Trusted HAL.
+pub(crate) struct VmDeviceHmac(HwCryptoHmac);
 
-    /// Holds the AuthToken HMAC key, which supports the Authentication in Android.
-    ///
-    /// See https://source.android.com/docs/security/features/authentication for more info.
-    authtoken_hmac_key: OpaqueKey,
-}
-
-/// An implementation of `DeviceHmac` that uses the `HwCryptoKey` service.
-///
-/// In this implementation, no clear Device HMAC key is returned. The MAC is computed via the
-/// `IHwCryptoOperations` HAL.
-#[derive(Debug, Default)]
-pub struct VmDeviceHmac {
-    cache: OnceCell<CachedKeyData>,
+impl VmDeviceHmac {
+    /// Creates a new `VmDeviceHmac` instance.
+    pub(crate) fn new() -> KmResult<Self> {
+        let hw_crypto_key = new_hw_crypto_key()?.into();
+        Ok(Self(hw_crypto_key))
+    }
 }
 
 impl DeviceHmac for VmDeviceHmac {
     fn hmac(&self, _imp: &dyn crypto::Hmac, data: &[u8]) -> KmResult<Vec<u8>> {
-        let cached = self.cache.get_or_try_init::<_, kmr_common::Error>(|| {
-            let hw_crypto_key = new_hw_crypto_key()?;
-            let authtoken_hmac_key = hw_crypto_key
-                .get_keyslot_data(KeySlot::KEYMINT_SHARED_HMAC_KEY)
-                .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
-            Ok(CachedKeyData { hw_crypto_key, authtoken_hmac_key })
-        })?;
-        cached
-            .hw_crypto_key
-            .hmac(cached.authtoken_hmac_key.clone(), data)
-            .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
+        self.0.hmac(data).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "HwCryptoHmac::hmac operation failed: {:?}", e)
+        })
     }
 }
