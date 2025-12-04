@@ -127,7 +127,7 @@ fn keymint_ta(
     dev: device::Implementation,
 ) -> KmResult<KeyMintTa> {
     let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
-    ta.set_device_hmac(Box::new(VmDeviceHmac::default()));
+    ta.set_device_hmac(Box::new(VmDeviceHmac::new()?));
 
     let boot_info = boot_info_from_dt()?;
     ta.set_boot_info(boot_info)?;
