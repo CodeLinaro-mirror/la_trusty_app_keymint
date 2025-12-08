@@ -21,7 +21,7 @@
 //! ensure keys are hardware-bound and consistent.
 
 use super::common::{Context, KmResult};
-use super::trusted_hal::{new_hw_crypto_key, new_tamper_proof_early_persistent_fs_session};
+use super::trusted_hal::{new_early_persistent_fs_session, new_hw_crypto_key};
 use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
 use alloc::boxed::Box;
 use hwcrypto_thal::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResult, HwCryptoKey};
@@ -76,7 +76,7 @@ impl VmRetrieveKeyMaterial {
     }
 
     fn get_or_create_unique_id_dice_policy(&self) -> KmResult<Vec<u8>> {
-        let session = new_tamper_proof_early_persistent_fs_session()?;
+        let session = new_early_persistent_fs_session()?;
         let file = session
             .open_file(UNIQUE_ID_KEY_DICE_POLICY_FILE, &OPEN_READ_WRITE)
             .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;

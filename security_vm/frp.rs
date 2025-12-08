@@ -20,7 +20,7 @@
 //! for the KeyMint VM environment, backed by the `ISecureStorage` Trusted HAL.
 
 use super::common::KmResult;
-use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
+use super::trusted_hal::new_early_persistent_fs_session;
 use crate::consts::frp::{frp_data_file_name, FRP_DATA_FILE_PREFIX, FRP_SECRET_FILE_NAME};
 use kmr_common::frp_err;
 use log::info;
@@ -33,8 +33,8 @@ pub struct VmFrpSecretStorage;
 impl kmr_ta::device::FrpSecretStorage for VmFrpSecretStorage {
     fn store_secret(&mut self, secret: [u8; 32]) -> KmResult<()> {
         info!("Storing FRP secret...");
-        let session = new_tamper_proof_early_persistent_fs_session()
-            .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
+        let session = new_early_persistent_fs_session()
+            .map_err(|e| frp_err!(Failed, "new_early_persistent_fs_session: {e:?}"))?;
         session
             .write_file(FRP_SECRET_FILE_NAME, &secret, &OPEN_READ_WRITE)
             .map_err(|e| frp_err!(Failed, "write_file: {:?}", e))?;
@@ -43,8 +43,8 @@ impl kmr_ta::device::FrpSecretStorage for VmFrpSecretStorage {
 
     fn retrieve_secret(&self) -> KmResult<[u8; 32]> {
         info!("Retrieving FRP secret...");
-        let session = new_tamper_proof_early_persistent_fs_session()
-            .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
+        let session = new_early_persistent_fs_session()
+            .map_err(|e| frp_err!(Failed, "new_early_persistent_fs_session: {e:?}"))?;
         let file = match session.open_file(FRP_SECRET_FILE_NAME, &OPEN_EXISTING_FOR_READ_ONLY) {
             Ok(file) => file,
             // Per the IFactoryResetProtection spec: "If the `setFrpSecret()` method has never
@@ -70,8 +70,8 @@ pub struct VmFrpDataStorage;
 impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
     fn store_data(&mut self, key: &str, data: &[u8]) -> KmResult<()> {
         let file_name = frp_data_file_name(key);
-        let session = new_tamper_proof_early_persistent_fs_session()
-            .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
+        let session = new_early_persistent_fs_session()
+            .map_err(|e| frp_err!(Failed, "new_early_persistent_fs_session: {e:?}"))?;
         session
             .write_file(&file_name, data, &OPEN_READ_WRITE)
             .map_err(|e| frp_err!(Failed, "write_file for data: {:?}", e))?;
@@ -79,23 +79,23 @@ impl kmr_ta::device::FrpDataStorage for VmFrpDataStorage {
     }
 
     fn retrieve_data(&self, key: &str) -> KmResult<Option<Vec<u8>>> {
-        let session = new_tamper_proof_early_persistent_fs_session()
-            .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
+        let session = new_early_persistent_fs_session()
+            .map_err(|e| frp_err!(Failed, "new_early_persistent_fs_session: {e:?}"))?;
         let file_name = frp_data_file_name(key);
         session.read_file(&file_name).map_err(|e| frp_err!(Failed, "read_file for data: {:?}", e))
     }
 
     fn delete_data(&mut self, key: &str) -> KmResult<()> {
         let file_name = frp_data_file_name(key);
-        let session = new_tamper_proof_early_persistent_fs_session()
-            .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
+        let session = new_early_persistent_fs_session()
+            .map_err(|e| frp_err!(Failed, "new_early_persistent_fs_session: {e:?}"))?;
         session.delete_file(&file_name).map_err(|e| frp_err!(Failed, "delete_file: {e:?}"))?;
         session.close().map_err(|e| frp_err!(Failed, "close: delete_data: {e:?}"))
     }
 
     fn clear(&mut self) -> KmResult<()> {
-        let session = new_tamper_proof_early_persistent_fs_session()
-            .map_err(|e| frp_err!(Failed, "new_tamper_proof_early_persistent_fs_session: {e:?}"))?;
+        let session = new_early_persistent_fs_session()
+            .map_err(|e| frp_err!(Failed, "new_early_persistent_fs_session: {e:?}"))?;
         let file_names = session
             .list_files_in_dir(".")
             .map_err(|e| frp_err!(Failed, "list_files_in_dir: {e:?}"))?;
