@@ -17,7 +17,7 @@
 //! An implementation of the `StorageSession` trait using Trusted HAL.
 
 use super::common::KmResult;
-use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
+use super::trusted_hal::new_early_persistent_fs_session;
 use crate::secure_storage_manager::StorageSession;
 use alloc::boxed::Box;
 use kmr_common::km_err;
@@ -30,7 +30,7 @@ pub(crate) struct VmStorageSession {
 
 impl VmStorageSession {
     pub(crate) fn new() -> KmResult<Self> {
-        let session = new_tamper_proof_early_persistent_fs_session()?;
+        let session = new_early_persistent_fs_session()?;
         Ok(Self { session })
     }
 }

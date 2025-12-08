@@ -18,7 +18,7 @@
 
 use super::common::{retry_definite, retry_indefinite, KmResult};
 use super::secret_file::{self, FactoryResetSecret, SecretFile, SecureDeletionSecret};
-use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
+use super::trusted_hal::new_early_persistent_fs_session;
 use core::cell::RefCell;
 use kmr_common::{
     crypto,
@@ -81,7 +81,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
     ) -> KmResult<SecureDeletionData> {
         let frs = self.get_or_init_frs_cache(|| {
             info!("FRS not cached; creating transactionally.");
-            let session = new_tamper_proof_early_persistent_fs_session()?;
+            let session = new_early_persistent_fs_session()?;
             let file = SecretFile::open_write(&session)?;
             let frs = Self::get_or_create_frs_in_session(rng, &file)?;
             session.close().map_err(|e| {
@@ -97,7 +97,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
     fn get_factory_reset_secret(&self) -> KmResult<SecureDeletionData> {
         let frs = self.get_or_init_frs_cache(|| {
             info!("FRS not cached; reading from storage.");
-            let session = new_tamper_proof_early_persistent_fs_session()?;
+            let session = new_early_persistent_fs_session()?;
             let file = SecretFile::open_read(&session)?;
             file.read_factory_reset_secret()
         })?;
@@ -111,7 +111,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
         purpose: SlotPurpose,
     ) -> KmResult<(SecureDeletionSlot, SecureDeletionData)> {
         // This entire method is a single, efficient transaction.
-        let session = new_tamper_proof_early_persistent_fs_session()?;
+        let session = new_early_persistent_fs_session()?;
         let file = SecretFile::open_write(&session)?;
 
         // 1. Create a new secret and write it to an available slot.
@@ -146,7 +146,7 @@ impl SecureDeletionSecretManager for VmSecureDeletionSecretManager {
         retry_definite::<_, _, kmr_common::Error>(
             MAX_ATTEMPTS,
             || {
-                let session = new_tamper_proof_early_persistent_fs_session()?;
+                let session = new_early_persistent_fs_session()?;
                 let file = SecretFile::open_read(&session)?;
 
                 let frs = self.get_or_init_frs_cache(|| file.read_factory_reset_secret())?;

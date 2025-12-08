@@ -20,7 +20,7 @@
 //! that understands the layout of the secure deletion secret file.
 
 use super::common::KmResult;
-use super::trusted_hal::new_tamper_proof_early_persistent_fs_session;
+use super::trusted_hal::new_early_persistent_fs_session;
 use crate::consts::secure_deletion_secret::{
     max_secret_file_size, BLOCK_SIZE, FACTORY_RESET_SECRET_POS, FACTORY_RESET_SECRET_SIZE,
     IN_USE_FLAG, SECRET_SIZE, SECURE_DELETION_SECRET_FILENAME,
@@ -216,7 +216,7 @@ fn to_secret_pos(slot: SecureDeletionSlot) -> KmResult<usize> {
 
 /// Deletes a secret at a given slot by zeroizing it.
 pub(crate) fn delete_secret(slot: SecureDeletionSlot) -> KmResult<()> {
-    let session = new_tamper_proof_early_persistent_fs_session()?;
+    let session = new_early_persistent_fs_session()?;
     let file = SecretFile::open_write(&session)?;
     let zeroed_secret = SecureDeletionSecret::default();
     file.write_secret(slot, &zeroed_secret)?;
@@ -225,7 +225,7 @@ pub(crate) fn delete_secret(slot: SecureDeletionSlot) -> KmResult<()> {
 
 /// Deletes the entire secret file.
 pub(crate) fn delete_all() -> KmResult<()> {
-    let session = new_tamper_proof_early_persistent_fs_session()?;
+    let session = new_early_persistent_fs_session()?;
     session
         .delete_file(SECURE_DELETION_SECRET_FILENAME)
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;

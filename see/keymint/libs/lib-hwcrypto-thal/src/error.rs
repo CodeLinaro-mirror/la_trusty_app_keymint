@@ -22,7 +22,7 @@ use core::num::TryFromIntError;
 use thiserror::Error;
 
 /// Error types for the `hwcrypto_thal` wrapper.
-#[derive(Debug, Error)]
+#[derive(Debug, Error, Eq, PartialEq)]
 pub enum Error {
     /// An error occurred in the binder transaction.
     #[error("Binder transaction failed: {status}")]

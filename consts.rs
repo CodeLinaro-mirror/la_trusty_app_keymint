@@ -86,6 +86,9 @@ pub mod secure_deletion_secret {
 /// Constants related to `RetrieveKeyMaterial` implementation.
 pub mod keys {
     /// Size of a key wrapping key in bytes.
+    #[cfg(feature = "root_kek_size_32")]
+    pub(crate) const TRUSTY_KM_WRAPPING_KEY_SIZE: usize = 32;
+    #[cfg(not(feature = "root_kek_size_32"))]
     pub(crate) const TRUSTY_KM_WRAPPING_KEY_SIZE: usize = 16;
 }
 

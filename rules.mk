@@ -94,6 +94,22 @@ ifeq (true,$(call TOBOOL,$(SECURE_STORAGE_USE_TDP)))
      MODULE_RUSTFLAGS += --cfg 'feature="ss_use_tdp"'
 endif
 
+ifdef TRUSTY_KM_WRAPPING_KEY_SIZE
+ifeq (32, $(TRUSTY_KM_WRAPPING_KEY_SIZE))
+    # The Rust implementation allows the size of the root KEK to be changed
+    # from 16 to 32 by enabling the root_kek_size_32 feature.  This could
+    # be done here with:
+    #
+    #   MODULE_RUSTFLAGS += --cfg 'feature="root_kek_size_32"'
+    #
+    # However, to ensure that this change doesn't get enabled by accident,
+    # instead:
+    $(warning Setting TRUSTY_KM_WRAPPING_KEY_SIZE=32 currently has no effect - change rules.mk to support)
+else ifneq (16, $(TRUSTY_KM_WRAPPING_KEY_SIZE))
+    $(error Unsupported value $(TRUSTY_KM_WRAPPING_KEY_SIZE) for TRUSTY_KM_WRAPPING_KEY_SIZE)
+endif
+endif
+
 MODULE_BINDGEN_ALLOW_TYPES := \
 	keybox.* \
 
