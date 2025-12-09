@@ -16,6 +16,7 @@
 
 use crate::error::{Error, Result};
 use crate::{HwCryptoKey, KeySlot, OpaqueKey};
+use alloc::vec::Vec;
 use once_cell::sync::OnceCell;
 
 /// An implementation helper that uses the HwCryptoKey struct.

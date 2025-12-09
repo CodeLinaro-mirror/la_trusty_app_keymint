@@ -25,7 +25,7 @@ use android_hardware_security_see_devicestate::binder::{Result, Strong};
 use android_hardware_security_see_storage::aidl::android::hardware::security::see::storage::{
     ISecureStorage::ISecureStorage
 };
-use secure_storage_aidl_wrapper::{Session, TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS};
+use secure_storage_aidl_wrapper::{Availability, Filesystem, Integrity, Session};
 use kmr_common::km_err;
 use service_manager::wait_for_interface;
 use hwcrypto_thal::{HwCryptoKey, IHwCryptoKey};
@@ -49,10 +49,15 @@ pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>> {
 ///
 /// This is a convenience function that connects to the `ISecureStorage` service
 /// and starts a session with predefined tamper-proof properties.
-pub(super) fn new_tamper_proof_early_persistent_fs_session() -> KmResult<Session> {
+pub(super) fn new_early_persistent_fs_session() -> KmResult<Session> {
     let storage = wait_for_interface::<dyn ISecureStorage>(DEFAULT_SECURE_STORAGE_SERVICE_NAME)
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
-    Session::new(&storage, &TAMPER_PROOF_EARLY_ACCESS_PERSISTENT_FS)
+    const EARLY_ACCESS_PERSISTENT_FS: Filesystem = Filesystem {
+        integrity: Integrity::TAMPER_DETECT,
+        availability: Availability::BEFORE_USERDATA,
+        persistent: true,
+    };
+    Session::new(&storage, &EARLY_ACCESS_PERSISTENT_FS)
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
 }
 

@@ -35,7 +35,11 @@ const KM_KAK_SLOT_ID: &[u8] = b"com.android.trusty.keymint.kak\0";
 
 /// Key derivation input data; matches `kMasterKeyDerivationData` in `trusty_keymaster_context.cpp`
 /// for back-compatibility.
-const KM_KEY_DERIVATION_DATA: &[u8] = b"KeymasterMaster\0";
+#[cfg(feature = "root_kek_size_32")]
+const KM_KEY_DERIVATION_DATA: &[u8; TRUSTY_KM_WRAPPING_KEY_SIZE] =
+    b"KeymasterMaster\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+#[cfg(not(feature = "root_kek_size_32"))]
+const KM_KEY_DERIVATION_DATA: &[u8; TRUSTY_KM_WRAPPING_KEY_SIZE] = b"KeymasterMaster\0";
 
 /// Size of a `u32` value in bytes.
 const U32_SIZE: usize = core::mem::size_of::<u32>();
