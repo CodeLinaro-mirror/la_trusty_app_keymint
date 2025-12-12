@@ -47,3 +47,23 @@ pub fn now() -> MillisecondsSinceEpoch {
         ((secure_time_ns / 1_000_000) as i64).into()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test::{expect, expect_ne};
+    test::init!();
+
+    #[test]
+    fn get_milliseconds_since_boot_test() {
+        let time1 = now();
+        let time2 = now();
+        // Because we cannot sleep between calls and granularity is in milliseconds,
+        // time1 and 2 might be the same
+        expect!(time1 <= time2, "Time should not decrement.");
+        expect!(time1 > MillisecondsSinceEpoch(0), "time1 should be greater than 0");
+        let time_max: MillisecondsSinceEpoch = ((u64::MAX / 1_000_000) as i64).into();
+        expect_ne!(time1, time_max, "time1 shouldn't indicate an error");
+        expect_ne!(time2, time_max, "time2 shouldn't indicate an error");
+    }
+}
