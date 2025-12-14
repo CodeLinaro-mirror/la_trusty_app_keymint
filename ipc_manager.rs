@@ -545,21 +545,7 @@ service_dispatcher! {
     }
 }
 
-#[cfg(feature = "security_vm_km_w_trusted_hal")]
-fn keymint_ta(
-    hw_info: HardwareInfo,
-    rpc_info: RpcInfo,
-    imp: crypto::Implementation,
-    dev: kmr_ta::device::Implementation,
-) -> KeyMintTa {
-    let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
-    ta.set_device_hmac(alloc::boxed::Box::new(
-        crate::security_vm::VmDeviceHmac::new().expect("Failed to initialize VmDeviceHmac"),
-    ));
-    ta
-}
-
-#[cfg(all(not(feature = "security_vm_km_w_trusted_hal"), not(feature = "desktop_trusty")))]
+#[cfg(not(feature = "desktop_trusty"))]
 fn keymint_ta(
     hw_info: HardwareInfo,
     rpc_info: RpcInfo,
