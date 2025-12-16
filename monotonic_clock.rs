@@ -16,26 +16,12 @@
 
 //! Module that implements [`MonotonicClock`] trait.
 use kmr_common::crypto::{MillisecondsSinceEpoch, MonotonicClock};
-use log::error;
-
 /// Monotonic clock implementation for Trusty.
 pub struct TrustyMonotonicClock;
 
 impl MonotonicClock for TrustyMonotonicClock {
     fn now(&self) -> MillisecondsSinceEpoch {
-        let mut secure_time_ns = 0;
-        // Safety: external syscall gets valid raw pointer to a `u64`.
-        let rc = unsafe { trusty_sys::gettime(0, 0, &mut secure_time_ns) };
-        let secure_time_ns = if rc < 0 {
-            // Couldn't get time; original behavior is to return here `u64::MAX` scaled to ms and
-            // log an error
-            error!("Error calling trusty_gettime: {rc:#x}");
-            ((u64::MAX / 1000) / 1000) as i64
-        } else {
-            (secure_time_ns / 1000) / 1000
-        };
-
-        MillisecondsSinceEpoch(secure_time_ns)
+        MillisecondsSinceEpoch(trusty_clock::now().into())
     }
 }
 

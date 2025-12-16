@@ -25,6 +25,7 @@ MODULE_SRCS += \
 MODULE_CRATE_NAME := keymint
 
 MODULE_LIBRARY_DEPS += \
+	trusty/user/app/keymint/see/keymint/libs/lib-trusty-clock \
 	trusty/user/base/interface/keybox \
 	trusty/user/base/lib/hwbcc/rust \
 	trusty/user/base/lib/hwkey/rust \
