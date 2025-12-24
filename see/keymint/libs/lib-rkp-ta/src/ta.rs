@@ -16,7 +16,6 @@
 
 //! Implements the IVmAttestation Binder interface.
 
-use crate::ops::AttestationOps;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use android_trusty_vm_attestation::aidl::android::trusty::vm_attestation::IVmAttestation::{
@@ -24,56 +23,90 @@ use android_trusty_vm_attestation::aidl::android::trusty::vm_attestation::IVmAtt
     RemotelyProvisionedKey::RemotelyProvisionedKey,
 };
 use android_trusty_vm_attestation::binder::{self, BinderFeatures, Interface, Status, Strong};
+use avf_attestation::{
+    generate_certificate_request, generate_ecdsa_p256_key_pair, request_attestation,
+    AttestationOps, ClientVmAttestationParams, GenerateCertificateRequestParams,
+};
 use log::trace;
 
 /// Service implementing the IVmAttestation AIDL interface.
-pub(crate) struct VmAttestation {
-    ops: Arc<dyn AttestationOps>,
+pub(crate) struct VmAttestation<T: AttestationOps + 'static> {
+    ops: Arc<T>,
 }
 
-impl VmAttestation {
+impl<T: AttestationOps + 'static> VmAttestation<T> {
     /// Creates a new `IVmAttestation` binder.
-    pub fn new_binder(ops: Arc<dyn AttestationOps>) -> Strong<dyn IVmAttestation> {
-        BnVmAttestation::new_binder(Self { ops }, BinderFeatures::default())
+    pub fn new_binder(ops: T) -> Strong<dyn IVmAttestation> {
+        BnVmAttestation::new_binder(Self { ops: Arc::new(ops) }, BinderFeatures::default())
     }
 }
 
-impl Interface for VmAttestation {}
+impl<T: AttestationOps + 'static> Interface for VmAttestation<T> {}
 
-impl IVmAttestation for VmAttestation {
+impl<T: AttestationOps + 'static> IVmAttestation for VmAttestation<T> {
     fn generateEcdsaP256KeyPair(&self) -> binder::Result<RemotelyProvisionedKey> {
         trace!("IVmAttestation: generateEcdsaP256KeyPair called");
-        Err(Status::new_service_specific_error_str(
-            1,
-            Some("generateEcdsaP256KeyPair not implemented"),
-        ))
+
+        let key_pair = generate_ecdsa_p256_key_pair(&*self.ops).map_err(|e| {
+            Status::new_service_specific_error_str(
+                1,
+                Some(format!("generateEcdsaP256KeyPair failed: {e:?}")),
+            )
+        })?;
+
+        Ok(RemotelyProvisionedKey {
+            macedPublicKey: key_pair.maced_public_key,
+            keyBlob: key_pair.key_blob,
+        })
     }
 
     fn generateCertificateRequest(
         &self,
-        _challenge: &[u8],
-        _keys_to_sign: &[MacedPublicKey],
+        challenge: &[u8],
+        keys_to_sign: &[MacedPublicKey],
     ) -> binder::Result<Vec<u8>> {
         trace!("IVmAttestation: generateCertificateRequest called");
-        let _uds_certs = self.ops.uds_certs().map_err(|e| {
+
+        let csr = generate_certificate_request(
+            GenerateCertificateRequestParams {
+                keys_to_sign: keys_to_sign.iter().map(|k| k.macedPublicKey.to_vec()).collect(),
+                challenge: challenge.to_vec(),
+            },
+            &*self.ops,
+        )
+        .map_err(|e| {
             Status::new_service_specific_error_str(
                 1,
-                Some(format!("fetching uds_certs failed: {e:?}")),
+                Some(format!("generateCertificateRequest failed: {e:?}")),
             )
         })?;
-        Err(Status::new_service_specific_error_str(
-            1,
-            Some("generateCertificateRequest not implemented"),
-        ))
+
+        Ok(csr)
     }
 
     fn requestAttestation(
         &self,
-        _csr: &[u8],
-        _remotely_provisioned_key_blob: &[u8],
-        _remotely_provisioned_cert: &[u8],
+        csr: &[u8],
+        remotely_provisioned_key_blob: &[u8],
+        remotely_provisioned_cert: &[u8],
     ) -> binder::Result<Vec<u8>> {
-        trace!("IVmAttestation: requestAttestation called");
-        Err(Status::new_service_specific_error_str(1, Some("requestAttestation not implemented")))
+        trace!("IVmAggttestation: requestAttestation called");
+
+        let cert = request_attestation(
+            ClientVmAttestationParams {
+                csr: csr.to_vec(),
+                remotely_provisioned_key_blob: remotely_provisioned_key_blob.to_vec(),
+                remotely_provisioned_cert: remotely_provisioned_cert.to_vec(),
+            },
+            &*self.ops,
+        )
+        .map_err(|e| {
+            Status::new_service_specific_error_str(
+                1,
+                Some(format!("requestAttestation failed: {e:?}")),
+            )
+        })?;
+
+        Ok(cert)
     }
 }
