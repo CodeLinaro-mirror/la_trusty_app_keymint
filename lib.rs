@@ -17,6 +17,7 @@
 //! This library implements the functionality used by the KeyMint Trusty
 //! application.
 
+mod attestation_ids;
 mod consts;
 mod ffi_bindings;
 mod ipc_manager;

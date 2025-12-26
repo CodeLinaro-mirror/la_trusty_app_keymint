@@ -87,9 +87,9 @@ fn main() {
         #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         keys: Box::new(TrustyKeys),
         sign_info: Some(Box::new(CertSignInfo)),
-        #[cfg(feature = "vm_nonsecure")]
+        #[cfg(feature = "vm_provisioning_via_hal")]
         attest_ids: None,
-        #[cfg(not(feature = "vm_nonsecure"))]
+        #[cfg(not(feature = "vm_provisioning_via_hal"))]
         attest_ids: Some(Box::new(keymint::AttestationIds)),
         sdd_mgr: Some(Box::new(shared_sdd_mgr)),
         bootloader: Box::new(kmr_ta::device::BootloaderDone),
@@ -109,6 +109,10 @@ fn main() {
         #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
         frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
+    #[cfg(feature = "security_vm_km_w_trusted_hal")]
+    keymint::security_vm::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
+        .expect("security_vm::handle_port_connections returned an error");
+    #[cfg(not(feature = "security_vm_km_w_trusted_hal"))]
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("handle_port_connections returned an error");
 }

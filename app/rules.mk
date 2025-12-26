@@ -46,9 +46,9 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="with_hwwsk_support"'
 endif
 
-ifeq ($(KEYMINT_TRUSTY_VM),nonsecure)
+ifeq (true,$(call TOBOOL,$(KEYMINT_PROVISIONING_VIA_HAL)))
 MODULE_RUSTFLAGS += \
-	--cfg 'feature="vm_nonsecure"'
+	--cfg 'feature="vm_provisioning_via_hal"'
 endif
 
 ifeq (true,$(call TOBOOL,$(KEYMINT_WITH_TRUSTED_HAL)))

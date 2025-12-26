@@ -185,7 +185,7 @@ impl<'a> SecureDeletionSecretFile<'a> {
     }
 
     fn zero_entries(&mut self, begin: usize, end: usize) -> Result<(), Error> {
-        if (begin % SECRET_SIZE) != 0 {
+        if !begin.is_multiple_of(SECRET_SIZE) {
             return Err(km_err!(
                 InvalidArgument,
                 "zero_entries called with invalid offset {}",
