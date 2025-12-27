@@ -17,7 +17,11 @@ LOCAL_DIR := $(GET_LOCAL_DIR)
 
 MODULE := $(LOCAL_DIR)
 
+MANIFEST := $(LOCAL_DIR)/manifest.json
+
 MODULE_CRATE_NAME := trusty_clock
+
+MODULE_RUST_TESTS := true
 
 MODULE_SRCS += \
     $(LOCAL_DIR)/src/lib.rs \

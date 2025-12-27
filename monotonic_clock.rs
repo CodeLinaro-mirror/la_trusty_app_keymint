@@ -24,22 +24,3 @@ impl MonotonicClock for TrustyMonotonicClock {
         MillisecondsSinceEpoch(trusty_clock::now().into())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use test::{expect, expect_ne};
-
-    #[test]
-    fn get_milliseconds_since_boot_test() {
-        let trusty_clock = TrustyMonotonicClock;
-        let time1 = trusty_clock.now().0;
-        let time2 = trusty_clock.now().0;
-        // Because we cannot sleep between calls and granularity is in milliseconds,
-        // time1 and 2 might be the same
-        expect!(time1 <= time2, "Time should not decrement.");
-        expect!(time1 > 0, "time1 should be greater than 0");
-        expect_ne!(time1, ((u64::MAX / 1000) / 1000) as i64, "time1 shouldn't indicate an error");
-        expect_ne!(time2, ((u64::MAX / 1000) / 1000) as i64, "time2 shouldn't indicate an error");
-    }
-}
