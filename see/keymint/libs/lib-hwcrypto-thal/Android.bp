@@ -23,6 +23,7 @@ rust_library {
     rustlibs: [
         "android.hardware.security.see.hwcrypto-V1-rust",
         "liblog_rust",
+        "libonce_cell",
         "libthiserror",
     ],
     no_std: {
