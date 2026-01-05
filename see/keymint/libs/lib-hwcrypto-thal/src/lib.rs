@@ -15,6 +15,16 @@
 */
 
 //! Provides a safe wrapper for the `IHwCryptoKey` AIDL interface.
+#![no_std]
+
+extern crate alloc;
+extern crate once_cell;
+
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+mod error;
+mod hmac;
 
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
     types::{HmacOperationParameters::HmacOperationParameters, OperationData::OperationData},
@@ -23,83 +33,11 @@ use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::s
     IHwCryptoKey::{
         ClearKeyPolicy::ClearKeyPolicy, DerivedKey::DerivedKey,
         DerivedKeyParameters::DerivedKeyParameters, DerivedKeyPolicy::DerivedKeyPolicy,
-        IHwCryptoKey,
     },
     IOpaqueKey::IOpaqueKey,
     OperationParameters::OperationParameters,
 };
-use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::types::HalErrorCode::{
-    ALLOCATION_ERROR, BAD_PARAMETER, BAD_STATE, GENERIC_ERROR, INVALID_KEY,
-    SERIALIZATION_ERROR, UNAUTHORIZED, UNSUPPORTED,
-};
-use android_hardware_security_see_hwcrypto::binder::{self, Strong};
-use core::num::TryFromIntError;
-use log::debug;
-use service_manager::wait_for_interface;
-use thiserror::Error;
-
-#[derive(Error, Debug)]
-pub enum Error {
-    #[error("Binder transaction failed: {status}")]
-    Binder { status: binder::Status },
-
-    #[error("Generic error")]
-    Generic,
-
-    #[error("Desired operation cannot be performed because of the server current state")]
-    BadState,
-
-    #[error("Operation or parameters are not supported by the server")]
-    Unsupported,
-
-    #[error("Error encountered when parsing parameters")]
-    Serialization,
-
-    #[error("Server ran out of memory when performing operation")]
-    Allocation,
-
-    #[error("Provided key is not compatible with the operation")]
-    InvalidKey,
-
-    #[error("Bad parameter supplied for the desired operation")]
-    BadParameter,
-
-    #[error("Caller is not authorized to make this call")]
-    Unauthorized,
-
-    #[error("Expected Vector of size {expected}, but it was {actual}")]
-    VecConversion { expected: usize, actual: usize },
-
-    #[error("Unexpected error: {0}")]
-    Unexpected(String),
-
-    #[error(transparent)]
-    IntConversion(#[from] TryFromIntError),
-}
-
-pub type Result<T> = core::result::Result<T, Error>;
-
-impl From<binder::Status> for Error {
-    fn from(status: binder::Status) -> Self {
-        match status.service_specific_error() {
-            GENERIC_ERROR => Error::Generic,
-            BAD_STATE => Error::BadState,
-            UNSUPPORTED => Error::Unsupported,
-            SERIALIZATION_ERROR => Error::Serialization,
-            ALLOCATION_ERROR => Error::Allocation,
-            INVALID_KEY => Error::InvalidKey,
-            BAD_PARAMETER => Error::BadParameter,
-            UNAUTHORIZED => Error::Unauthorized,
-            _ => Error::Binder { status },
-        }
-    }
-}
-
-impl From<binder::StatusCode> for Error {
-    fn from(status_code: binder::StatusCode) -> Self {
-        binder::Status::from(status_code).into()
-    }
-}
+use android_hardware_security_see_hwcrypto::binder::Strong;
 
 // Re-export AIDL types for convenient use by clients of this module.
 pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::{
@@ -107,13 +45,13 @@ pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::securit
     DiceBoundDerivationKey::DiceBoundDerivationKey,
     DiceBoundKeyResult::DiceBoundKeyResult,
     KeySlot::KeySlot,
+    IHwCryptoKey,
 };
+pub use error::{Error, Result};
+pub use hmac::HwCryptoHmac;
 
 /// A strong reference to an opaque hardware-bound key.
 pub type OpaqueKey = Strong<dyn IOpaqueKey>;
-
-const HW_CRYPTO_KEY_SERVICE_NAME: &str =
-    "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 
 /// A client for the `IHwCryptoKey` Trusted HAL.
 ///
@@ -126,11 +64,9 @@ pub struct HwCryptoKey {
 }
 
 impl HwCryptoKey {
-    /// Establishes a connection to the `IHwCryptoKey` service.
-    pub fn new() -> Result<Self> {
-        let inner = wait_for_interface::<dyn IHwCryptoKey>(HW_CRYPTO_KEY_SERVICE_NAME)?;
-        debug!("Successfully connected to {HW_CRYPTO_KEY_SERVICE_NAME} service.");
-        Ok(Self { inner })
+    /// Creates a new `HwCryptoKey` client from an existing `IHwCryptoKey` strong reference.
+    pub fn new(inner: Strong<dyn IHwCryptoKey>) -> Self {
+        Self { inner }
     }
 
     /// Returns the client current DICE policy.

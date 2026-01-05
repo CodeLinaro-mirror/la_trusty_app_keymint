@@ -65,21 +65,49 @@ MODULE_RUSTFLAGS += \
 MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	hardware/interfaces/security/see/devicestate/aidl \
-	trusty/user/app/sample/hwcryptohal/aidl/rust  \
+	trusty/kernel/lib/shared/android_firmware \
+	trusty/user/app/keymint/see/keymint/libs/lib-hwcrypto-thal \
 	trusty/user/base/interface/commservice/aidl \
 	trusty/user/base/interface/provisioning/aidl \
-	trusty/user/base/interface/secure_storage/rust \
+	trusty/user/base/lib/secure-storage-aidl-wrapper-rust \
 	trusty/user/base/lib/service_manager/client \
+	trusty/user/base/lib/vmm_obj/rust \
 	$(call FIND_CRATE,ciborium) \
 	$(call FIND_CRATE,fragile) \
+	$(call FIND_CRATE,hex) \
 	$(call FIND_CRATE,once_cell) \
 	$(call FIND_CRATE,serde) \
 	$(call FIND_CRATE,thiserror) \
+	$(call FIND_CRATE,zerocopy) \
 
+endif
+
+ifeq (true,$(call TOBOOL,$(KEYMINT_DESKTOP_TRUSTY)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="desktop_trusty"'
+
+MODULE_LIBRARY_DEPS += \
+	trusty/user/desktop/lib/keymint_ta
 endif
 
 ifeq (true,$(call TOBOOL,$(SECURE_STORAGE_USE_TDP)))
      MODULE_RUSTFLAGS += --cfg 'feature="ss_use_tdp"'
+endif
+
+ifdef TRUSTY_KM_WRAPPING_KEY_SIZE
+ifeq (32, $(TRUSTY_KM_WRAPPING_KEY_SIZE))
+    # The Rust implementation allows the size of the root KEK to be changed
+    # from 16 to 32 by enabling the root_kek_size_32 feature.  This could
+    # be done here with:
+    #
+    #   MODULE_RUSTFLAGS += --cfg 'feature="root_kek_size_32"'
+    #
+    # However, to ensure that this change doesn't get enabled by accident,
+    # instead:
+    $(warning Setting TRUSTY_KM_WRAPPING_KEY_SIZE=32 currently has no effect - change rules.mk to support)
+else ifneq (16, $(TRUSTY_KM_WRAPPING_KEY_SIZE))
+    $(error Unsupported value $(TRUSTY_KM_WRAPPING_KEY_SIZE) for TRUSTY_KM_WRAPPING_KEY_SIZE)
+endif
 endif
 
 MODULE_BINDGEN_ALLOW_TYPES := \
