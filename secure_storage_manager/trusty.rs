@@ -21,7 +21,7 @@ use crate::SS_PORT;
 use alloc::vec::Vec;
 use kmr_common::{km_err, vec_try, Error};
 use log::info;
-use storage::{OpenMode, SecureFile, Session};
+use storage::{OpenMode, Session};
 
 /// A concrete implementation for secure storage on Trusty.
 pub(super) struct TrustyStorageSession;
@@ -63,67 +63,33 @@ impl StorageSession for TrustyStorageSession {
     }
 
     fn write_all(&self, path: &str, data: &[u8]) -> Result<(), Error> {
-        let mut open_file = OpenSecureFile::new(path)?;
-        open_file.write_all(data)
+        let mut session = Session::new(SS_PORT, true).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
+        })?;
+        let mut transaction = session.begin_transaction();
+
+        let mut secure_file = transaction.open_file(path, OpenMode::Create).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "couldn't create file {}: {:?}", path, e)
+        })?;
+        transaction.write_all(&mut secure_file, data).map_err(|e| {
+            km_err!(SecureHwCommunicationFailed, "failed to write data; received error: {:?}", e)
+        })?;
+        transaction.commit().map_err(|e| {
+            km_err!(
+                SecureHwCommunicationFailed,
+                "failed to commit changes; received error: {:?}",
+                e
+            )
+        })
     }
 
     fn delete_file(&self, path: &str) -> Result<(), Error> {
         let mut session = Session::new(SS_PORT, true).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
         })?;
+
         session.remove(path).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "failed to delete file '{path}': {:?}", e)
         })
-    }
-}
-
-// `session` and `secure_file` are of type `Option` because close() takes self by value, so this was
-// needed for the `Drop` implementation. The intent though is that they should always be populated
-// on a OpenSecureFile object; which is `OpenSecureFile::new` behavior.
-struct OpenSecureFile {
-    session: Option<Session>,
-    secure_file: Option<SecureFile>,
-}
-
-impl OpenSecureFile {
-    /// Opens a secure storage session and creates the requested file
-    fn new(file_name: &str) -> Result<Self, Error> {
-        let mut session = Session::new(SS_PORT, true).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "couldn't create storage session: {:?}", e)
-        })?;
-        let secure_file = session.open_file(file_name, OpenMode::Create).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "couldn't create file {}: {:?}", file_name, e)
-        })?;
-        Ok(OpenSecureFile { session: Some(session), secure_file: Some(secure_file) })
-    }
-
-    /// Writes provided data in the previously opened file
-    fn write_all(&mut self, data: &[u8]) -> Result<(), Error> {
-        // Even though we are handling the case when secure_file and session are None, this is not
-        // expected; if an OpenSecureFile object exists its `secure_file` and `session` elements
-        // shall be populated.
-        let session =
-            self.session.as_mut().ok_or(km_err!(UnknownError, "session shouldn't ever be None"))?;
-        let file = self
-            .secure_file
-            .as_mut()
-            .ok_or(km_err!(UnknownError, "secure_file shouldn't ever be None"))?;
-        session.write_all(file, data).map_err(|e| {
-            km_err!(SecureHwCommunicationFailed, "failed to write data; received error: {:?}", e)
-        })
-    }
-}
-
-impl Drop for OpenSecureFile {
-    fn drop(&mut self) {
-        // Even though we are handling the case when secure_file and session are None, this is not
-        // expected; if an OpenSecureFile object exists its `secure_file` and `session` elements
-        // shall be populated.
-        if let Some(file) = self.secure_file.take() {
-            file.close();
-        }
-        if let Some(session) = self.session.take() {
-            session.close();
-        }
     }
 }
