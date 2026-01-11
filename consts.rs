@@ -91,13 +91,3 @@ pub mod keys {
     #[cfg(not(feature = "root_kek_size_32"))]
     pub(crate) const TRUSTY_KM_WRAPPING_KEY_SIZE: usize = 16;
 }
-
-/// Constants related to Factory Reset Protection (FRP).
-pub(crate) mod frp {
-    pub(crate) const FRP_SECRET_FILE_NAME: &str = "frp_secret_v0";
-    pub(crate) const FRP_DATA_FILE_PREFIX: &str = "frp_data_v0_";
-
-    pub(crate) fn frp_data_file_name(key: &str) -> String {
-        format!("{FRP_DATA_FILE_PREFIX}{key}")
-    }
-}
