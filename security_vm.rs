@@ -18,7 +18,6 @@
 
 mod common;
 mod commservice;
-mod frp;
 mod hmac;
 mod ipc_manager;
 mod provisioning;
@@ -28,7 +27,6 @@ mod secure_deletion_secret_manager;
 mod storage_session;
 mod trusted_hal;
 
-pub use frp::{VmFrpDataStorage, VmFrpSecretStorage};
 pub use ipc_manager::handle_port_connections;
 pub use retrieve_key_material::VmRetrieveKeyMaterial;
 pub use secure_deletion_secret_manager::VmSecureDeletionSecretManager;
