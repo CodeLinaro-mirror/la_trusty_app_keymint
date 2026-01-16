@@ -51,6 +51,11 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="vm_provisioning_via_hal"'
 endif
 
+ifeq (true,$(call TOBOOL,$(KEYMINT_LATE_PROVISIONING)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="attestation_ids_late_provisioning"'
+endif
+
 ifeq (true,$(call TOBOOL,$(KEYMINT_WITH_TRUSTED_HAL)))
 MODULE_RUSTFLAGS += \
 	--cfg 'feature="security_vm_km_w_trusted_hal"' \
