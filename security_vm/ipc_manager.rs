@@ -91,7 +91,7 @@ fn boot_info_from_dt() -> KmResult<BootInfo> {
     // Note: The AndroidFirmwareInfo struct provided does NOT expose a patchlevel field.
     // TODO(b/461481417): Investigate and ensure a valid boot_patchlevel is provided to meet
     // Keymint requirements
-    let boot_patchlevel = 0;
+    let boot_patchlevel = 20201010;
 
     Ok(BootInfo {
         verified_boot_key,
