@@ -20,12 +20,12 @@ use super::trusted_hal;
 use crate::{attestation_ids, secure_storage_manager};
 use alloc::rc::Rc;
 use android_trusty_provisioning::aidl::android::trusty::provisioning::IProvisioning::{
-    BnProvisioning, IProvisioning,
+    BnProvisioning, IProvisioning, SigningAlgorithm::SigningAlgorithm,
 };
 use android_trusty_provisioning::binder;
 use core::cell::RefCell;
 use fragile::Fragile;
-use kmr_ta::KeyMintTa;
+use kmr_ta::{device, KeyMintTa};
 
 // Re-export the AttestationIds from the module for other parts of the crate.
 pub(crate) use android_trusty_provisioning::aidl::android::trusty::provisioning::IProvisioning::AttestationIds::AttestationIds;
@@ -71,15 +71,22 @@ impl VmProvisioning {
     }
 }
 
+fn check_provisioning_is_allowed() -> binder::Result<()> {
+    let device_state = trusted_hal::new_device_state()?;
+    if device_state.provisioningAllowed()? {
+        Ok(())
+    } else {
+        Err(binder::Status::new_exception_str(
+            binder::ExceptionCode::ILLEGAL_STATE,
+            Some("provisioning is not allowed!"),
+        ))
+    }
+}
+
 impl IProvisioning for VmProvisioning {
     fn provisionAttestationIds(&self, attest_ids: &AttestationIds) -> binder::Result<()> {
-        let device_state = trusted_hal::new_device_state()?;
-        if !device_state.provisioningAllowed()? {
-            return Err(binder::Status::new_exception_str(
-                binder::ExceptionCode::ILLEGAL_STATE,
-                Some("provisioning is not allowed!"),
-            ));
-        }
+        check_provisioning_is_allowed()?;
+
         // Step 1: Invalidate the TA's cache first. This ensures that even if the storage
         // write in step 2 fails, the TA is in a consistent state (it will reload the old
         // keys from storage next time).
@@ -105,5 +112,28 @@ impl IProvisioning for VmProvisioning {
                 })?
                 .into();
         Ok(wrapper.into())
+    }
+
+    fn provisionAttestationKey(&self, algo: SigningAlgorithm, key: &[u8]) -> binder::Result<()> {
+        check_provisioning_is_allowed()?;
+
+        let km_algo = to_km_signing_algorithm(algo)?;
+        secure_storage_manager::provision_attestation_key_file(km_algo, key).map_err(|e| {
+            binder::Status::new_exception_str(
+                binder::ExceptionCode::TRANSACTION_FAILED,
+                Some(format!("failed to provision attestation key: {e:?}")),
+            )
+        })
+    }
+}
+
+fn to_km_signing_algorithm(algo: SigningAlgorithm) -> binder::Result<device::SigningAlgorithm> {
+    match algo {
+        SigningAlgorithm::RSA => Ok(device::SigningAlgorithm::Rsa),
+        SigningAlgorithm::EC => Ok(device::SigningAlgorithm::Ec),
+        _ => Err(binder::Status::new_exception_str(
+            binder::ExceptionCode::ILLEGAL_ARGUMENT,
+            Some(format!("Unsupported signing algorithm: {algo:?}")),
+        )),
     }
 }

@@ -16,11 +16,10 @@
 
 //! Handles the IPC infrastructure.
 
-use crate::ops::AttestationOps;
 use crate::ta::VmAttestation;
 use alloc::rc::Rc;
-use alloc::sync::Arc;
 use anyhow::{anyhow, Result};
+use avf_attestation::AttestationOps;
 use log::info;
 use rpcbinder::RpcServer;
 use tipc::{service_dispatcher, wrap_service, Manager, PortCfg};
@@ -40,7 +39,10 @@ service_dispatcher! {
 /// # Arguments
 /// * `attestation_ops` - The platform-specific implementation of AttestationOps.
 /// * `port_name` - The TIPC port name to listen on.
-pub fn main_event_loop(attestation_ops: Arc<dyn AttestationOps>, port_name: &str) -> Result<()> {
+pub fn main_event_loop<T: AttestationOps + 'static>(
+    attestation_ops: T,
+    port_name: &str,
+) -> Result<()> {
     info!("Hello from Portable RKP TA on port: {port_name}");
 
     let service = VmAttestation::new_binder(attestation_ops);

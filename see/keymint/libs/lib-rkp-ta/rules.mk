@@ -26,6 +26,7 @@ MODULE_LIBRARY_DEPS += \
     $(call FIND_CRATE,anyhow) \
     $(call FIND_CRATE,log) \
     frameworks/native/libs/binder/trusty/rust/rpcbinder \
+    packages/modules/Virtualization/libs/libavf_attestation \
     trusty/user/base/interface/vm_attestation/aidl \
     trusty/user/base/lib/tipc/rust \
     trusty/user/base/lib/trusty-std \

@@ -27,14 +27,19 @@ mod error;
 mod hmac;
 
 use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::{
-    types::{HmacOperationParameters::HmacOperationParameters, OperationData::OperationData},
+    types::{
+        ExplicitKeyMaterial::ExplicitKeyMaterial, HmacOperationParameters::HmacOperationParameters,
+        OpaqueKeyToken::OpaqueKeyToken, OperationData::OperationData,
+    },
     CryptoOperation::CryptoOperation,
     CryptoOperationSet::CryptoOperationSet,
     IHwCryptoKey::{
         ClearKeyPolicy::ClearKeyPolicy, DerivedKey::DerivedKey,
         DerivedKeyParameters::DerivedKeyParameters, DerivedKeyPolicy::DerivedKeyPolicy,
     },
+    IHwCryptoOperations::IHwCryptoOperations,
     IOpaqueKey::IOpaqueKey,
+    KeyPolicy::KeyPolicy,
     OperationParameters::OperationParameters,
 };
 use android_hardware_security_see_hwcrypto::binder::Strong;
@@ -43,6 +48,7 @@ use android_hardware_security_see_hwcrypto::binder::Strong;
 pub use android_hardware_security_see_hwcrypto::aidl::android::hardware::security::see::hwcrypto::IHwCryptoKey::{
     DeviceKeyId::DeviceKeyId,
     DiceBoundDerivationKey::DiceBoundDerivationKey,
+    DiceCurrentBoundKeyResult::DiceCurrentBoundKeyResult,
     DiceBoundKeyResult::DiceBoundKeyResult,
     KeySlot::KeySlot,
     IHwCryptoKey,
@@ -85,7 +91,7 @@ impl HwCryptoKey {
     }
 
     /// Derives a new key from the given parameters.
-    fn derive_key(&self, params: &DerivedKeyParameters) -> Result<DerivedKey> {
+    pub fn derive_key(&self, params: &DerivedKeyParameters) -> Result<DerivedKey> {
         Ok(self.inner.deriveKey(params)?)
     }
 
@@ -125,7 +131,7 @@ impl HwCryptoKey {
     /// to perform the HMAC operation entirely within Trusted HAL, without exposing the key
     /// material.
     pub fn hmac(&self, key: OpaqueKey, context: &[u8]) -> Result<Vec<u8>> {
-        let hw_crypto_op = self.inner.getHwCryptoOperations()?;
+        let hw_crypto_op = self.get_hwcrypto_operations()?;
 
         // Build the command list.
         let hmac_parameters = HmacOperationParameters { key: Some(key) };
@@ -156,5 +162,36 @@ impl HwCryptoKey {
                 "First operation was not the expected DataOutput".to_string(),
             )),
         }
+    }
+
+    /// Derives a key that is bound to the client's current DICE policy.
+    pub fn derive_current_dice_policy_bound_key(
+        &self,
+        derivation_key: &DiceBoundDerivationKey,
+    ) -> Result<DiceCurrentBoundKeyResult> {
+        Ok(self.inner.deriveCurrentDicePolicyBoundKey(derivation_key)?)
+    }
+
+    /// Imports a key from a different client service instance
+    pub fn key_token_import(
+        &self,
+        key_token: &OpaqueKeyToken,
+        sealing_client_policy: &[u8],
+    ) -> Result<Strong<dyn IOpaqueKey>> {
+        Ok(self.inner.keyTokenImport(key_token, sealing_client_policy)?)
+    }
+
+    /// Imports a SW clear key into the secure environment
+    pub fn import_clear_key(
+        &self,
+        key_to_be_imported: &ExplicitKeyMaterial,
+        new_key_policy: &KeyPolicy,
+    ) -> Result<Strong<dyn IOpaqueKey>> {
+        Ok(self.inner.importClearKey(key_to_be_imported, new_key_policy)?)
+    }
+
+    /// Returns an interface used to work on opaque keys
+    pub fn get_hwcrypto_operations(&self) -> Result<Strong<dyn IHwCryptoOperations>> {
+        Ok(self.inner.getHwCryptoOperations()?)
     }
 }
