@@ -125,6 +125,21 @@ impl IProvisioning for VmProvisioning {
             )
         })
     }
+
+    fn appendAttestationCertChain(
+        &self,
+        algo: SigningAlgorithm,
+        cert: &[u8],
+    ) -> binder::Result<()> {
+        check_provisioning_is_allowed()?;
+        let km_algo = to_km_signing_algorithm(algo)?;
+        secure_storage_manager::append_attestation_cert_chain(km_algo, cert).map_err(|e| {
+            binder::Status::new_exception_str(
+                binder::ExceptionCode::TRANSACTION_FAILED,
+                Some(format!("failed to append certificate to cert chain: {e:?}")),
+            )
+        })
+    }
 }
 
 fn to_km_signing_algorithm(algo: SigningAlgorithm) -> binder::Result<device::SigningAlgorithm> {
