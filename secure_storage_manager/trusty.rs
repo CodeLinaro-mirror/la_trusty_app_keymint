@@ -19,9 +19,10 @@
 use super::StorageSession;
 use crate::SS_PORT;
 use alloc::vec::Vec;
+use cfg_if::cfg_if;
 use kmr_common::{km_err, vec_try, Error};
 use log::info;
-use storage::{OpenMode, Session};
+use storage::{OpenMode, Session, Transaction};
 
 /// A concrete implementation for secure storage on Trusty.
 pub(super) struct TrustyStorageSession;
@@ -74,22 +75,33 @@ impl StorageSession for TrustyStorageSession {
         transaction.write_all(&mut secure_file, data).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "failed to write data; received error: {:?}", e)
         })?;
-        transaction.commit().map_err(|e| {
-            km_err!(
-                SecureHwCommunicationFailed,
-                "failed to commit changes; received error: {:?}",
-                e
-            )
-        })
+        complete(transaction)
     }
 
     fn delete_file(&self, path: &str) -> Result<(), Error> {
         let mut session = Session::new(SS_PORT, true).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "failed to connect to storage port: {:?}", e)
         })?;
+        let mut transaction = session.begin_transaction();
 
-        session.remove(path).map_err(|e| {
+        transaction.remove(path).map_err(|e| {
             km_err!(SecureHwCommunicationFailed, "failed to delete file '{path}': {:?}", e)
-        })
+        })?;
+        complete(transaction)
     }
+}
+
+fn complete(tr: Transaction) -> Result<(), Error> {
+    // TODO: Change to `let result = cfg_if! { ... };` once attributes are allowed on expressions:
+    // https://github.com/rust-lang/rust/issues/15701
+    cfg_if! {
+        if #[cfg(feature = "storage_support_stage_during_udc")] {
+            let result = tr.stage_for_commit_on_ab_update_complete();
+        } else {
+            let result = tr.commit();
+        }
+    };
+    result.map_err(|e| {
+        km_err!(SecureHwCommunicationFailed, "failed to commit changes; received error: {:?}", e)
+    })
 }
