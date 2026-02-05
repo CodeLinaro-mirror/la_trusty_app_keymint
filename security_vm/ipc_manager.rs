@@ -34,6 +34,8 @@ use tipc::{service_dispatcher, wrap_service, Manager, PortCfg};
 use vmm_obj::get_vmm_obj;
 use zerocopy::FromBytes;
 
+const MAX_CONNECTION_COUNT: usize = 2;
+const PORT_COUNT: usize = 2;
 const COMMSERVICE_PORT: &str = "com.android.trusty.keymint.commservice";
 const PROVISIONING_PORT: &str = "android.trusty.provisioning.IProvisioning/security_vm_keymint";
 
@@ -144,6 +146,26 @@ service_dispatcher! {
 wrap_service!(KmCommService(RpcServer: UnbufferedService));
 wrap_service!(KmProvisioningService(RpcServer: UnbufferedService));
 
+fn register_service_on_port<T>(
+    dispatcher: &mut KmServiceDispatcher<PORT_COUNT>,
+    port_name: &str,
+    service: Rc<T>,
+) -> KmResult<()>
+where
+    ServiceKind: From<Rc<T>>,
+{
+    let cfg = PortCfg::new(port_name)
+        .map_err(|e| {
+            km_err!(UnknownError, "could not create port config for {}: {:?}", port_name, e)
+        })?
+        .allow_ta_connect()
+        .allow_ns_connect();
+
+    dispatcher.add_service(service, cfg).map_err(|e| {
+        km_err!(UnknownError, "could not add security vm service to dispatcher: {:?}", e)
+    })
+}
+
 /// Main event loop for the KeyMint TA running in VM.
 pub fn handle_port_connections(
     hw_info: HardwareInfo,
@@ -162,32 +184,21 @@ pub fn handle_port_connections(
     let provisioning_rpc_server = RpcServer::new(vm_provisioning.as_binder());
     let km_provisioning = KmProvisioningService(provisioning_rpc_server);
 
-    let mut dispatcher = KmServiceDispatcher::<2>::new()
+    let mut dispatcher = KmServiceDispatcher::<PORT_COUNT>::new()
         .map_err(|e| km_err!(UnknownError, "could not create multi-service dispatcher: {:?}", e))?;
 
-    let cfg = PortCfg::new(COMMSERVICE_PORT)
-        .map_err(|e| {
-            km_err!(UnknownError, "could not create port config for {}: {:?}", COMMSERVICE_PORT, e)
-        })?
-        .allow_ta_connect()
-        .allow_ns_connect();
+    register_service_on_port::<KmCommService>(
+        &mut dispatcher,
+        COMMSERVICE_PORT,
+        Rc::new(km_comm_service),
+    )?;
+    register_service_on_port::<KmProvisioningService>(
+        &mut dispatcher,
+        PROVISIONING_PORT,
+        Rc::new(km_provisioning),
+    )?;
 
-    dispatcher.add_service(Rc::new(km_comm_service), cfg).map_err(|e| {
-        km_err!(UnknownError, "could not add security vm service to dispatcher: {:?}", e)
-    })?;
-
-    let cfg = PortCfg::new(PROVISIONING_PORT)
-        .map_err(|e| {
-            km_err!(UnknownError, "could not create port config for {}: {:?}", PROVISIONING_PORT, e)
-        })?
-        .allow_ta_connect()
-        .allow_ns_connect();
-
-    dispatcher.add_service(Rc::new(km_provisioning), cfg).map_err(|e| {
-        km_err!(UnknownError, "could not add security vm service to dispatcher: {:?}", e)
-    })?;
-
-    Manager::<_, _, 2, 2>::new_with_dispatcher(dispatcher, [])
+    Manager::<_, _, PORT_COUNT, MAX_CONNECTION_COUNT>::new_with_dispatcher(dispatcher, [])
         .map_err(|e| km_err!(UnknownError, "could not create service manager: {:?}", e))?
         .run_event_loop()
         .map_err(|e| km_err!(UnknownError, "service manager received error: {:?}", e))
