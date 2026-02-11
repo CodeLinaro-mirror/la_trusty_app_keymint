@@ -66,6 +66,7 @@ MODULE_RUSTFLAGS += \
 MODULE_LIBRARY_DEPS += \
 	frameworks/native/libs/binder/trusty/rust/rpcbinder \
 	hardware/interfaces/security/see/devicestate/aidl \
+	hardware/interfaces/security/secureclock/aidl \
 	trusty/kernel/lib/shared/android_firmware \
 	trusty/user/app/keymint/see/keymint/libs/lib-hwcrypto-thal \
 	trusty/user/base/interface/commservice/aidl \
