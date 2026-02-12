@@ -24,6 +24,7 @@ mod provisioning;
 mod retrieve_key_material;
 mod secret_file;
 mod secure_deletion_secret_manager;
+mod secureclock;
 mod storage_session;
 mod trusted_hal;
 
