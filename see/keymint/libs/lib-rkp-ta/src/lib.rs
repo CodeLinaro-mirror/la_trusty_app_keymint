@@ -17,8 +17,6 @@
 //! Library entry point for the Portable RKP TA.
 
 mod ipc_manager;
-mod ops;
 mod ta;
 
 pub use ipc_manager::main_event_loop;
-pub use ops::{AttestationOps, DefaultAttestationOps, DiceCert, VmPayloadDetail};

@@ -402,6 +402,31 @@ impl RetrieveAttestationIds for AttestationIds {
     }
 }
 
+/// An implementation of attestation ID retrieval trait which will never return empty
+/// `AttestationIdInfo` from `get_ids()`.
+pub struct AttestationIdsNonEmpty;
+
+impl RetrieveAttestationIds for AttestationIdsNonEmpty {
+    // Returns the output of `read_attestation_ids()`, which is blank prior to provisioning.
+    // If non-blank attestation IDs are desired, call `get_ids()` instead.
+    fn get(&self) -> Result<AttestationIdInfo, Error> {
+        read_attestation_ids()
+    }
+
+    fn get_ids(&self) -> Result<Option<AttestationIdInfo>, Error> {
+        let ids = self.get()?;
+        if ids == AttestationIdInfo::default() {
+            return Ok(None);
+        }
+        Ok(Some(ids))
+    }
+
+    /// Destroy all attestation IDs associated with the device.
+    fn destroy_all(&mut self) -> Result<(), Error> {
+        delete_attestation_ids()
+    }
+}
+
 /// Implementation of attestation signing key retrieval trait based on data held in files in secure
 /// storage.
 pub struct CertSignInfo;
@@ -947,6 +972,45 @@ mod tests {
             false,
             "Attestation IDs file was not deleted"
         );
+    }
+
+    // This test should be run manually as it writes to storage.
+    // #[test]
+    fn unprovisioned_attestation_ids_get_ids_returns_empty() {
+        if check_attestation_id_file_exists() {
+            delete_attestation_id_file();
+        }
+        let attestation_ids =
+            read_attestation_ids().expect("Couldn't read attestation IDs when unprovisioned");
+        let empty_ids = AttestationIdInfo::default();
+
+        expect_eq!(attestation_ids, empty_ids, "attestation IDs should be empty");
+
+        let result = AttestationIds.get_ids();
+        expect_eq!(
+            result.unwrap(),
+            Some(empty_ids),
+            "get_ids() should return empty attestation IDs"
+        );
+    }
+
+    // This test should be run manually as it writes to storage.
+    // #[test]
+    fn unprovisioned_attestation_ids_non_empty_get_ids_returns_none() {
+        if check_attestation_id_file_exists() {
+            delete_attestation_id_file();
+        }
+        let attestation_ids =
+            read_attestation_ids().expect("Couldn't read attestation IDs when unprovisioned");
+
+        expect_eq!(
+            attestation_ids,
+            AttestationIdInfo::default(),
+            "attestation IDs should be empty"
+        );
+
+        let result = AttestationIdsNonEmpty.get_ids();
+        expect!(matches!(result, Ok(None)), "get_ids() should return Ok(None), got {:?}", result);
     }
 
     #[test]

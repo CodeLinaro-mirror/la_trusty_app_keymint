@@ -80,8 +80,16 @@ fn main() {
         sign_info: Some(Box::new(CertSignInfo)),
         #[cfg(feature = "vm_provisioning_via_hal")]
         attest_ids: None,
-        #[cfg(not(feature = "vm_provisioning_via_hal"))]
+        #[cfg(all(
+            not(feature = "vm_provisioning_via_hal"),
+            not(feature = "attestation_ids_late_provisioning")
+        ))]
         attest_ids: Some(Box::new(keymint::AttestationIds)),
+        #[cfg(all(
+            not(feature = "vm_provisioning_via_hal"),
+            feature = "attestation_ids_late_provisioning"
+        ))]
+        attest_ids: Some(Box::new(keymint::AttestationIdsNonEmpty)),
         sdd_mgr: Some(Box::new(shared_sdd_mgr)),
         bootloader: Box::new(kmr_ta::device::BootloaderDone),
         #[cfg(feature = "with_hwwsk_support")]
@@ -97,8 +105,6 @@ fn main() {
             &mut TrustyRng::default(),
             "ChromeOS PCA v1",
         )),
-        frp_secret_storage: Some(Box::new(keymint::TrustyFrpSecretStorage)),
-        frp_data_storage: Some(Box::new(keymint::TrustyFrpDataStorage)),
     };
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("handle_port_connections returned an error");
