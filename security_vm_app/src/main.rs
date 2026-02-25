@@ -16,6 +16,7 @@
 
 //! Main entrypoint for KeyMint TA running in a VM.
 
+use alloc::sync::Arc;
 use keymint::{
     security_vm, CertSignInfo, SharedSddManager, TrustyKeys, TrustyMonotonicClock, TrustyRng,
 };
@@ -56,6 +57,7 @@ fn main() {
     let rng = TrustyRng::default();
     let clock = TrustyMonotonicClock;
     let imp = kmr_crypto_boring::implementation(Box::new(rng), Box::new(clock));
+    let rpc = Arc::new(security_vm::VmTrustyRpc::new(&mut TrustyRng::default()));
 
     let sdd_mgr = security_vm::VmSecureDeletionSecretManager::default();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
@@ -81,8 +83,8 @@ fn main() {
         sk_wrapper: None,
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
-        rpc: Box::new(security_vm::VmTrustyRpc::new(&mut TrustyRng::default())),
+        rpc: Box::new(security_vm::SharedVmTrustyRpc(rpc.clone())),
     };
-    security_vm::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
+    security_vm::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev, rpc)
         .expect("security_vm::handle_port_connections returned an error");
 }
