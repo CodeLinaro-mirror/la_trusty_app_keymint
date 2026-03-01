@@ -17,6 +17,7 @@
 
 use super::common::KmResult;
 use crate::TrustyRpc;
+use alloc::sync::Arc;
 use hwbcc::{get_bcc, HwBccMode, HWBCC_MAX_RESP_PAYLOAD_LENGTH};
 use kmr_common::{crypto, rpc_err};
 use kmr_ta::device::{
@@ -41,16 +42,24 @@ impl VmTrustyRpc {
             uds_certs: Mutex::new(Vec::new()),
         }
     }
+
+    /// Sets the CBOR-encoded UDS certificates
+    pub fn set_uds_certs(&self, certs: Vec<u8>) {
+        let mut lock = self.uds_certs.lock().expect("Mutex poisoned");
+        *lock = certs;
+    }
 }
 
-impl RetrieveRpcArtifacts for VmTrustyRpc {
+pub struct SharedVmTrustyRpc(pub Arc<VmTrustyRpc>);
+
+impl RetrieveRpcArtifacts for SharedVmTrustyRpc {
     fn derive_bytes_from_hbk(
         &self,
         hkdf: &dyn crypto::Hkdf,
         context: &[u8],
         output_len: usize,
     ) -> KmResult<Vec<u8>> {
-        self.inner.derive_bytes_from_hbk(hkdf, context, output_len)
+        self.0.inner.derive_bytes_from_hbk(hkdf, context, output_len)
     }
 
     fn compute_hmac_sha256(
@@ -59,7 +68,7 @@ impl RetrieveRpcArtifacts for VmTrustyRpc {
         hkdf: &dyn crypto::Hkdf,
         input: &[u8],
     ) -> KmResult<Vec<u8>> {
-        self.inner.compute_hmac_sha256(hmac, hkdf, input)
+        self.0.inner.compute_hmac_sha256(hmac, hkdf, input)
     }
 
     fn get_dice_info<'a>(&self, _test_mode: rpc::TestMode) -> KmResult<DiceInfo> {
@@ -68,7 +77,7 @@ impl RetrieveRpcArtifacts for VmTrustyRpc {
         let bcc = get_bcc(HwBccMode::Release, &mut bcc_buf)
             .map_err(|e| rpc_err!(Failed, "failed to get DICE Info: {:?}", e))?;
 
-        let lock = self.uds_certs.lock().expect("Mutex poisoned");
+        let lock = self.0.uds_certs.lock().expect("Mutex poisoned");
 
         // Ensure uds_certs is valid CBOR. If the internal buffer is empty,
         // we must return a serialized empty CBOR map to satisfy protocol requirements.
@@ -95,7 +104,7 @@ impl RetrieveRpcArtifacts for VmTrustyRpc {
         data: &[u8],
         rpc_v2: Option<RpcV2Req>,
     ) -> KmResult<Vec<u8>> {
-        self.inner.sign_data(ec, data, rpc_v2)
+        self.0.inner.sign_data(ec, data, rpc_v2)
     }
 
     fn sign_data_in_cose_sign1(
@@ -106,6 +115,6 @@ impl RetrieveRpcArtifacts for VmTrustyRpc {
         aad: &[u8],
         rpc_v2: Option<RpcV2Req>,
     ) -> KmResult<Vec<u8>> {
-        self.inner.sign_data_in_cose_sign1(ec, signing_algorithm, payload, aad, rpc_v2)
+        self.0.inner.sign_data_in_cose_sign1(ec, signing_algorithm, payload, aad, rpc_v2)
     }
 }
