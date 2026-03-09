@@ -18,7 +18,6 @@
 
 use keymint::{
     security_vm, CertSignInfo, SharedSddManager, TrustyKeys, TrustyMonotonicClock, TrustyRng,
-    TrustyRpc,
 };
 use kmr_crypto_boring::{aes::BoringAes, hmac::BoringHmac};
 use kmr_ta::{HardwareInfo, RpcInfo, RpcInfoV3};
@@ -82,7 +81,7 @@ fn main() {
         sk_wrapper: None,
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
-        rpc: Box::new(TrustyRpc::new(&mut TrustyRng::default())),
+        rpc: Box::new(security_vm::VmTrustyRpc::new(&mut TrustyRng::default())),
     };
     security_vm::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
         .expect("security_vm::handle_port_connections returned an error");
