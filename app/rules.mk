@@ -62,8 +62,12 @@ MODULE_RUSTFLAGS += \
 
 endif
 
-ifeq (true,$(call TOBOOL,$(UDS_USE_CHROMEOS_SIGNER_NAME)))
-     MODULE_RUSTFLAGS += --cfg 'feature="uds_use_chromeos_signer_name"'
+ifeq (true,$(call TOBOOL,$(KEYMINT_DESKTOP_TRUSTY)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="desktop_trusty"'
+
+MODULE_LIBRARY_DEPS += \
+	trusty/user/desktop/lib/keymint_ta
 endif
 
 MODULE_RUST_USE_CLIPPY := true
