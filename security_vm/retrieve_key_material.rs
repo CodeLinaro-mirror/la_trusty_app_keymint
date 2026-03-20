@@ -44,13 +44,13 @@ const UNIQUE_ID_LABEL: &[u8] = b"UniqueID HBK 32B";
 /// This struct maintains a persistent connection to the hardware crypto service to
 /// avoid the overhead of reconnecting for each key retrieval operation.
 #[derive(Debug)]
-pub struct VmRetrieveKeyMaterial {
+pub(super) struct VmRetrieveKeyMaterial {
     hw_crypto_key: HwCryptoKey,
 }
 
 impl VmRetrieveKeyMaterial {
     /// Creates a new `VmRetrieveKeyMaterial` instance.
-    pub fn new() -> KmResult<Self> {
+    pub(super) fn new() -> KmResult<Self> {
         Ok(Self { hw_crypto_key: new_hw_crypto_key()? })
     }
 

@@ -23,11 +23,11 @@ use kmr_common::{crypto, km_err};
 use kmr_ta::device::DeviceHmac;
 
 /// Implementation of DeviceHmac using the HwCryptoHmac backed by IHwCryptoKey Trusted HAL.
-pub(crate) struct VmDeviceHmac(HwCryptoHmac);
+pub(super) struct VmDeviceHmac(HwCryptoHmac);
 
 impl VmDeviceHmac {
     /// Creates a new `VmDeviceHmac` instance.
-    pub(crate) fn new() -> KmResult<Self> {
+    pub(super) fn new() -> KmResult<Self> {
         let hw_crypto_key = new_hw_crypto_key()?.into();
         Ok(Self(hw_crypto_key))
     }
