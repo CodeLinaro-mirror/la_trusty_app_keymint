@@ -100,12 +100,12 @@ fn main() {
         sk_wrapper: None,
         tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
-        #[cfg(not(feature = "uds_use_chromeos_signer_name"))]
+        #[cfg(not(feature = "desktop_trusty"))]
         rpc: Box::new(TrustyRpc::new(&mut TrustyRng::default())),
-        #[cfg(feature = "uds_use_chromeos_signer_name")]
+        #[cfg(feature = "desktop_trusty")]
         rpc: Box::new(TrustyRpc::new_with_signer_name(
             &mut TrustyRng::default(),
-            "ChromeOS PCA v1",
+            desktop_keymint::uds_signer_name(),
         )),
     };
     keymint::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev)
