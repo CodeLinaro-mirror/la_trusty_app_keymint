@@ -24,6 +24,7 @@ use super::retrieve_key_material::VmRetrieveKeyMaterial;
 use super::rpc::{SharedVmTrustyRpc, VmTrustyRpc};
 use super::secure_deletion_secret_manager::VmSecureDeletionSecretManager;
 use super::secureclock::VmSecureClock;
+use super::trusted_hal;
 use crate::{
     CertSignInfo, SharedSddManager, TrustyKeys, TrustyLegacyKeyBlobHandler, TrustyMonotonicClock,
     TrustyRng,
@@ -35,6 +36,7 @@ use android_firmware::AndroidFirmwareInfo;
 use core::cell::RefCell;
 use core::ffi::CStr;
 use fragile::Fragile;
+use hwcrypto_thal::HwCryptoKey;
 use kmr_common::{km_err, vec_try};
 use kmr_crypto_boring::{aes::BoringAes, hmac::BoringHmac};
 use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo, RpcInfoV3};
@@ -133,7 +135,7 @@ fn parse_hex_cstr(cstr: &CStr, name: &str) -> KmResult<Vec<u8>> {
     Ok(bytes)
 }
 
-fn device_impl(rpc: Arc<VmTrustyRpc>) -> device::Implementation {
+fn device_impl(rpc: Arc<VmTrustyRpc>, hw_crypto_key: HwCryptoKey) -> device::Implementation {
     let sdd_mgr = VmSecureDeletionSecretManager::default();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
     let legacy_sdd_mgr = shared_sdd_mgr.clone();
@@ -145,9 +147,7 @@ fn device_impl(rpc: Arc<VmTrustyRpc>) -> device::Implementation {
     };
 
     device::Implementation {
-        keys: Box::new(
-            VmRetrieveKeyMaterial::new().expect("failed to create VmRetrieveKeyMaterial"),
-        ),
+        keys: Box::new(VmRetrieveKeyMaterial::new(hw_crypto_key)),
         sign_info: Some(Box::new(CertSignInfo)),
         #[cfg(feature = "vm_provisioning_via_hal")]
         attest_ids: None,
@@ -180,9 +180,10 @@ fn keymint_ta(rpc: Arc<VmTrustyRpc>) -> KmResult<KeyMintTa> {
 
     let imp =
         kmr_crypto_boring::implementation(Box::new(TrustyRng), Box::new(TrustyMonotonicClock));
-    let dev = device_impl(rpc);
+    let hw_crypto_key = trusted_hal::new_hw_crypto_key()?;
+    let dev = device_impl(rpc, hw_crypto_key.clone());
     let mut ta = KeyMintTa::new(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev);
-    ta.set_device_hmac(Box::new(VmDeviceHmac::new()?));
+    ta.set_device_hmac(Box::new(VmDeviceHmac::new(hw_crypto_key.into())));
 
     let boot_info = boot_info_from_dt()?;
     ta.set_boot_info(boot_info)?;

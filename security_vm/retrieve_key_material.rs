@@ -21,7 +21,7 @@
 //! ensure keys are hardware-bound and consistent.
 
 use super::common::{Context, KmResult};
-use super::trusted_hal::{new_early_persistent_fs_session, new_hw_crypto_key};
+use super::trusted_hal::new_early_persistent_fs_session;
 use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
 use alloc::boxed::Box;
 use hwcrypto_thal::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResult, HwCryptoKey};
@@ -50,8 +50,8 @@ pub(super) struct VmRetrieveKeyMaterial {
 
 impl VmRetrieveKeyMaterial {
     /// Creates a new `VmRetrieveKeyMaterial` instance.
-    pub(super) fn new() -> KmResult<Self> {
-        Ok(Self { hw_crypto_key: new_hw_crypto_key()? })
+    pub(super) fn new(hw_crypto_key: HwCryptoKey) -> Self {
+        Self { hw_crypto_key }
     }
 
     fn current_dice_policy_context(&self) -> KmResult<Vec<u8>> {
