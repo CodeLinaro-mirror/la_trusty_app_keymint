@@ -59,12 +59,14 @@ fn main() {
 
     let rng = TrustyRng::default();
     let clock = TrustyMonotonicClock;
-    let mut imp = kmr_crypto_boring::implementation(Box::new(rng), Box::new(clock));
+    let imp = kmr_crypto_boring::implementation(Box::new(rng), Box::new(clock));
 
     #[cfg(feature = "with_hwwsk_support")]
-    {
+    let imp = {
+        let mut imp = imp;
         imp.aes = Box::new(TrustyAes::default());
-    }
+        imp
+    };
 
     let sdd_mgr = keymint::TrustySecureDeletionSecretManager::new();
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
