@@ -22,7 +22,7 @@ use kmr_common::{km_err, Error};
 use log::warn;
 
 /// A convenient type alias for `Result<T, kmr_common::Error>`.
-pub(crate) type KmResult<T> = Result<T, Error>;
+pub type KmResult<T> = Result<T, Error>;
 
 /// A helper trait to add contextual information to an error, reducing boilerplate.
 pub(super) trait Context<T> {
@@ -59,7 +59,7 @@ where
 }
 
 /// Retries a fallible operation up to a definite number of times.
-pub(crate) fn retry_definite<F, T, E>(
+pub(super) fn retry_definite<F, T, E>(
     total_attempts: usize,
     mut operation: F,
     context: &str,
@@ -84,7 +84,7 @@ where
 }
 
 /// Retries a fallible operation indefinitely until it succeeds.
-pub(crate) fn retry_indefinite<F, T, E>(mut operation: F, context: &str) -> Result<T, E>
+pub(super) fn retry_indefinite<F, T, E>(mut operation: F, context: &str) -> Result<T, E>
 where
     F: FnMut() -> Result<T, E>,
     E: Debug,
