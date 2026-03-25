@@ -28,12 +28,12 @@ fn log_formatter(record: &log::Record) -> String {
     // line number should be present, so keeping it simple by just returning a 0.
     let line = record.line().unwrap_or(0);
     let file = record.file().unwrap_or("unknown file");
-    format!("{}: km-in-vm:{}:{} {}\n", record.level(), file, line, record.args())
+    format!("{}: {}:{} {}\n", record.level(), file, line, record.args())
 }
 
 fn main() {
     let config = trusty_log::TrustyLoggerConfig::default()
-        .with_min_level(trusty_log::get_debug_level!())
+        .with_min_level(log::Level::Info)
         .format(&log_formatter);
     trusty_log::init_with_config(config);
 
