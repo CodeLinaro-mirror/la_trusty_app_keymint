@@ -20,8 +20,15 @@ use super::common::KmResult;
 use super::commservice::VmCommService;
 use super::hmac::VmDeviceHmac;
 use super::provisioning::VmProvisioning;
-use super::rpc::VmTrustyRpc;
+use super::retrieve_key_material::VmRetrieveKeyMaterial;
+use super::rpc::{SharedVmTrustyRpc, VmTrustyRpc};
+use super::secure_deletion_secret_manager::VmSecureDeletionSecretManager;
 use super::secureclock::VmSecureClock;
+use super::trusted_hal;
+use crate::{
+    CertSignInfo, SharedSddManager, TrustyKeys, TrustyLegacyKeyBlobHandler, TrustyMonotonicClock,
+    TrustyRng,
+};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::sync::Arc;
@@ -29,8 +36,10 @@ use android_firmware::AndroidFirmwareInfo;
 use core::cell::RefCell;
 use core::ffi::CStr;
 use fragile::Fragile;
-use kmr_common::{crypto, km_err, vec_try};
-use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo};
+use hwcrypto_thal::HwCryptoKey;
+use kmr_common::{km_err, vec_try};
+use kmr_crypto_boring::{aes::BoringAes, hmac::BoringHmac};
+use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo, RpcInfoV3};
 use kmr_wire::keymint::{BootInfo, VerifiedBootState};
 use rpcbinder::RpcServer;
 use tipc::{service_dispatcher, wrap_service, Manager, PortCfg};
@@ -126,14 +135,55 @@ fn parse_hex_cstr(cstr: &CStr, name: &str) -> KmResult<Vec<u8>> {
     Ok(bytes)
 }
 
-fn keymint_ta(
-    hw_info: HardwareInfo,
-    rpc_info: RpcInfo,
-    imp: crypto::Implementation,
-    dev: device::Implementation,
-) -> KmResult<KeyMintTa> {
-    let mut ta = KeyMintTa::new(hw_info, rpc_info, imp, dev);
-    ta.set_device_hmac(Box::new(VmDeviceHmac::new()?));
+fn device_impl(rpc: Arc<VmTrustyRpc>, hw_crypto_key: HwCryptoKey) -> device::Implementation {
+    let sdd_mgr = VmSecureDeletionSecretManager::default();
+    let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
+    let legacy_sdd_mgr = shared_sdd_mgr.clone();
+    let legacy_key = TrustyLegacyKeyBlobHandler {
+        aes: Box::new(BoringAes),
+        hkdf: Box::new(BoringHmac),
+        sdd_mgr: Some(Box::new(legacy_sdd_mgr)),
+        keys: Box::new(TrustyKeys),
+    };
+
+    device::Implementation {
+        keys: Box::new(VmRetrieveKeyMaterial::new(hw_crypto_key)),
+        sign_info: Some(Box::new(CertSignInfo)),
+        #[cfg(feature = "vm_provisioning_via_hal")]
+        attest_ids: None,
+        #[cfg(not(feature = "vm_provisioning_via_hal"))]
+        attest_ids: Some(Box::new(crate::AttestationIds)),
+        sdd_mgr: Some(Box::new(shared_sdd_mgr)),
+        bootloader: Box::new(device::BootloaderDone),
+        sk_wrapper: None,
+        tup: Box::new(device::TrustedPresenceUnsupported),
+        legacy_key: Some(Box::new(legacy_key)),
+        rpc: Box::new(SharedVmTrustyRpc(rpc)),
+    }
+}
+
+fn keymint_ta(rpc: Arc<VmTrustyRpc>) -> KmResult<KeyMintTa> {
+    let hw_info = HardwareInfo {
+        version_number: 3,
+        security_level: kmr_common::wire::keymint::SecurityLevel::TrustedEnvironment,
+        impl_name: "VM KeyMint in Rust",
+        author_name: "Google",
+        unique_id: "VM KeyMint TA",
+    };
+
+    let rpc_info_v3 = RpcInfoV3 {
+        author_name: "Google",
+        unique_id: "VM KeyMint TA",
+        fused: false,
+        supported_num_of_keys_in_csr: kmr_wire::rpc::MINIMUM_SUPPORTED_KEYS_IN_CSR,
+    };
+
+    let imp =
+        kmr_crypto_boring::implementation(Box::new(TrustyRng), Box::new(TrustyMonotonicClock));
+    let hw_crypto_key = trusted_hal::new_hw_crypto_key()?;
+    let dev = device_impl(rpc, hw_crypto_key.clone());
+    let mut ta = KeyMintTa::new(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev);
+    ta.set_device_hmac(Box::new(VmDeviceHmac::new(hw_crypto_key.into())));
 
     let boot_info = boot_info_from_dt()?;
     ta.set_boot_info(boot_info)?;
@@ -172,15 +222,14 @@ where
     })
 }
 
-/// Main event loop for the KeyMint TA running in VM.
-pub fn handle_port_connections(
-    hw_info: HardwareInfo,
-    rpc_info: RpcInfo,
-    imp: crypto::Implementation,
-    dev: kmr_ta::device::Implementation,
-    rpc: Arc<VmTrustyRpc>,
-) -> KmResult<()> {
-    let ta = keymint_ta(hw_info, rpc_info, imp, dev)?;
+/// Initializes and starts the main event loop for the KeyMint TA in a VM environment.
+///
+/// This function sets up the KeyMint TA instance, creates and registers the necessary
+/// binder services (`ICommService`, `IProvisioning`, `ISecureClock`), and then enters
+/// the main event loop to process incoming IPC requests.
+pub fn start_keymint_ta() -> KmResult<()> {
+    let rpc = Arc::new(VmTrustyRpc::new(&mut TrustyRng));
+    let ta = keymint_ta(rpc.clone())?;
     let shared_ta = Fragile::new(Rc::new(RefCell::new(ta)));
 
     let vm_comm_service = VmCommService::new_binder(shared_ta.clone());

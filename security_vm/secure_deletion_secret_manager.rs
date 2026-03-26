@@ -33,7 +33,7 @@ use log::{debug, error, info};
 /// This manager caches the factory reset secret (FRS) in memory after the first read
 /// to optimize performance.
 #[derive(Clone, Debug, Default)]
-pub struct VmSecureDeletionSecretManager {
+pub(super) struct VmSecureDeletionSecretManager {
     factory_reset_secret: RefCell<Option<FactoryResetSecret>>,
 }
 

@@ -16,12 +16,7 @@
 
 //! Main entrypoint for KeyMint TA running in a VM.
 
-use alloc::sync::Arc;
-use keymint::{
-    security_vm, CertSignInfo, SharedSddManager, TrustyKeys, TrustyMonotonicClock, TrustyRng,
-};
-use kmr_crypto_boring::{aes::BoringAes, hmac::BoringHmac};
-use kmr_ta::{HardwareInfo, RpcInfo, RpcInfoV3};
+use keymint::security_vm;
 use log::debug;
 
 fn log_formatter(record: &log::Record) -> String {
@@ -39,52 +34,5 @@ fn main() {
 
     debug!("Hello from Keymint in VM!");
 
-    let hw_info = HardwareInfo {
-        version_number: 3,
-        security_level: kmr_common::wire::keymint::SecurityLevel::TrustedEnvironment,
-        impl_name: "VM KeyMint in Rust",
-        author_name: "Google",
-        unique_id: "VM KeyMint TA",
-    };
-
-    let rpc_info_v3 = RpcInfoV3 {
-        author_name: "Google",
-        unique_id: "VM KeyMint TA",
-        fused: false,
-        supported_num_of_keys_in_csr: kmr_wire::rpc::MINIMUM_SUPPORTED_KEYS_IN_CSR,
-    };
-
-    let rng = TrustyRng::default();
-    let clock = TrustyMonotonicClock;
-    let imp = kmr_crypto_boring::implementation(Box::new(rng), Box::new(clock));
-    let rpc = Arc::new(security_vm::VmTrustyRpc::new(&mut TrustyRng::default()));
-
-    let sdd_mgr = security_vm::VmSecureDeletionSecretManager::default();
-    let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
-    let legacy_sdd_mgr = shared_sdd_mgr.clone();
-    let legacy_key = keymint::TrustyLegacyKeyBlobHandler {
-        aes: Box::new(BoringAes),
-        hkdf: Box::new(BoringHmac),
-        sdd_mgr: Some(Box::new(legacy_sdd_mgr)),
-        keys: Box::new(TrustyKeys),
-    };
-    let dev = kmr_ta::device::Implementation {
-        keys: Box::new(
-            security_vm::VmRetrieveKeyMaterial::new()
-                .expect("failed to create VmRetrieveKeyMaterial"),
-        ),
-        sign_info: Some(Box::new(CertSignInfo)),
-        #[cfg(feature = "vm_provisioning_via_hal")]
-        attest_ids: None,
-        #[cfg(not(feature = "vm_provisioning_via_hal"))]
-        attest_ids: Some(Box::new(keymint::AttestationIds)),
-        sdd_mgr: Some(Box::new(shared_sdd_mgr)),
-        bootloader: Box::new(kmr_ta::device::BootloaderDone),
-        sk_wrapper: None,
-        tup: Box::new(kmr_ta::device::TrustedPresenceUnsupported),
-        legacy_key: Some(Box::new(legacy_key)),
-        rpc: Box::new(security_vm::SharedVmTrustyRpc(rpc.clone())),
-    };
-    security_vm::handle_port_connections(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev, rpc)
-        .expect("security_vm::handle_port_connections returned an error");
+    security_vm::start_keymint_ta().expect("security_vm::start_keymint_ta returned an error");
 }

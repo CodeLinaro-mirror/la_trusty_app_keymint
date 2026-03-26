@@ -39,11 +39,6 @@ MODULE_LIBRARY_DEPS += \
 	trusty/user/base/lib/trusty-log \
 	trusty/user/base/lib/trusty-std \
 
-ifeq (true,$(call TOBOOL,$(KEYMINT_PROVISIONING_VIA_HAL)))
-MODULE_RUSTFLAGS += \
-	--cfg 'feature="vm_provisioning_via_hal"'
-endif
-
 MODULE_RUST_USE_CLIPPY := true
 
 include make/trusted_app.mk
