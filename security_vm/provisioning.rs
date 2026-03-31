@@ -16,9 +16,11 @@
 
 //! Provides the `IProvisioning` binder implementation for the KeyMint TA.
 
+use super::rpc::VmTrustyRpc;
 use super::trusted_hal;
 use crate::{attestation_ids, secure_storage_manager};
 use alloc::rc::Rc;
+use alloc::sync::Arc;
 use android_trusty_provisioning::aidl::android::trusty::provisioning::IProvisioning::{
     BnProvisioning, IProvisioning, SigningAlgorithm::SigningAlgorithm,
 };
@@ -33,6 +35,7 @@ pub(crate) use android_trusty_provisioning::aidl::android::trusty::provisioning:
 /// Implementation of the `IProvisioning` binder for KeyMint.
 pub(super) struct VmProvisioning {
     km_ta: Fragile<Rc<RefCell<KeyMintTa>>>,
+    rpc: Arc<VmTrustyRpc>,
 }
 
 impl binder::Interface for VmProvisioning {}
@@ -41,8 +44,9 @@ impl VmProvisioning {
     /// Creates a new `IProvisioning` binder service.
     pub(super) fn new_binder(
         km_ta: Fragile<Rc<RefCell<KeyMintTa>>>,
+        rpc: Arc<VmTrustyRpc>,
     ) -> binder::Strong<dyn IProvisioning> {
-        let service = Self { km_ta };
+        let service = Self { km_ta, rpc };
         BnProvisioning::new_binder(service, binder::BinderFeatures::default())
     }
 
@@ -139,6 +143,10 @@ impl IProvisioning for VmProvisioning {
                 Some(format!("failed to append certificate to cert chain: {e:?}")),
             )
         })
+    }
+    fn setUdsCerts(&self, uds_certs: &[u8]) -> binder::Result<()> {
+        self.rpc.set_uds_certs(uds_certs.to_vec());
+        Ok(())
     }
 }
 

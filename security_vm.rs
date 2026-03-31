@@ -31,7 +31,7 @@ mod trusted_hal;
 
 pub use ipc_manager::handle_port_connections;
 pub use retrieve_key_material::VmRetrieveKeyMaterial;
-pub use rpc::VmTrustyRpc;
+pub use rpc::{SharedVmTrustyRpc, VmTrustyRpc};
 pub use secure_deletion_secret_manager::VmSecureDeletionSecretManager;
 
 pub(crate) use provisioning::AttestationIds;
