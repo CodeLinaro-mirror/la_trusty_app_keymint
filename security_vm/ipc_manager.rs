@@ -135,8 +135,12 @@ fn parse_hex_cstr(cstr: &CStr, name: &str) -> KmResult<Vec<u8>> {
     Ok(bytes)
 }
 
-fn device_impl(rpc: Arc<VmTrustyRpc>, hw_crypto_key: HwCryptoKey) -> device::Implementation {
-    let sdd_mgr = VmSecureDeletionSecretManager::default();
+fn device_impl(
+    rpc: Arc<VmTrustyRpc>,
+    hw_crypto_key: HwCryptoKey,
+) -> KmResult<device::Implementation> {
+    let storage = trusted_hal::new_secure_storage()?;
+    let sdd_mgr = VmSecureDeletionSecretManager::new(storage.clone());
     let shared_sdd_mgr = SharedSddManager::new(sdd_mgr);
     let legacy_sdd_mgr = shared_sdd_mgr.clone();
     let legacy_key = TrustyLegacyKeyBlobHandler {
@@ -146,8 +150,8 @@ fn device_impl(rpc: Arc<VmTrustyRpc>, hw_crypto_key: HwCryptoKey) -> device::Imp
         keys: Box::new(TrustyKeys),
     };
 
-    device::Implementation {
-        keys: Box::new(VmRetrieveKeyMaterial::new(hw_crypto_key)),
+    Ok(device::Implementation {
+        keys: Box::new(VmRetrieveKeyMaterial::new(hw_crypto_key, storage)),
         sign_info: Some(Box::new(CertSignInfo)),
         #[cfg(feature = "vm_provisioning_via_hal")]
         attest_ids: None,
@@ -159,7 +163,7 @@ fn device_impl(rpc: Arc<VmTrustyRpc>, hw_crypto_key: HwCryptoKey) -> device::Imp
         tup: Box::new(device::TrustedPresenceUnsupported),
         legacy_key: Some(Box::new(legacy_key)),
         rpc: Box::new(SharedVmTrustyRpc(rpc)),
-    }
+    })
 }
 
 fn keymint_ta(rpc: Arc<VmTrustyRpc>) -> KmResult<KeyMintTa> {
@@ -181,7 +185,7 @@ fn keymint_ta(rpc: Arc<VmTrustyRpc>) -> KmResult<KeyMintTa> {
     let imp =
         kmr_crypto_boring::implementation(Box::new(TrustyRng), Box::new(TrustyMonotonicClock));
     let hw_crypto_key = trusted_hal::new_hw_crypto_key()?;
-    let dev = device_impl(rpc, hw_crypto_key.clone());
+    let dev = device_impl(rpc, hw_crypto_key.clone())?;
     let mut ta = KeyMintTa::new(hw_info, RpcInfo::V3(rpc_info_v3), imp, dev);
     ta.set_device_hmac(Box::new(VmDeviceHmac::new(hw_crypto_key.into())));
 

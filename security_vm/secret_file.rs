@@ -29,7 +29,9 @@ use core::cmp;
 use core::debug_assert;
 use kmr_common::{crypto, keyblob::SecureDeletionSlot, km_err};
 use log::{debug, error, warn};
-use secure_storage_aidl_wrapper::{File, Session, OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE};
+use secure_storage_aidl_wrapper::{
+    File, SecureStorage, Session, OPEN_EXISTING_FOR_READ_ONLY, OPEN_READ_WRITE,
+};
 use zeroize::Zeroizing;
 
 /// The factory reset secret occupies the first two slots, so the first
@@ -218,8 +220,8 @@ fn to_secret_pos(slot: SecureDeletionSlot) -> KmResult<usize> {
 }
 
 /// Deletes a secret at a given slot by zeroizing it.
-pub(super) fn delete_secret(slot: SecureDeletionSlot) -> KmResult<()> {
-    let session = new_early_persistent_fs_session()?;
+pub(super) fn delete_secret(slot: SecureDeletionSlot, storage: &SecureStorage) -> KmResult<()> {
+    let session = new_early_persistent_fs_session(storage)?;
     let file = SecretFile::open_write(&session)?;
     let zeroed_secret = SecureDeletionSecret::default();
     file.write_secret(slot, &zeroed_secret)?;
@@ -227,8 +229,8 @@ pub(super) fn delete_secret(slot: SecureDeletionSlot) -> KmResult<()> {
 }
 
 /// Deletes the entire secret file.
-pub(super) fn delete_all() -> KmResult<()> {
-    let session = new_early_persistent_fs_session()?;
+pub(super) fn delete_all(storage: &SecureStorage) -> KmResult<()> {
+    let session = new_early_persistent_fs_session(storage)?;
     session
         .delete_file(SECURE_DELETION_SECRET_FILENAME)
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;

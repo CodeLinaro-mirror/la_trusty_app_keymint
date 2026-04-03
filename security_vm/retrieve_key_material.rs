@@ -28,7 +28,7 @@ use hwcrypto_thal::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResul
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::{DeviceHmac, RetrieveKeyMaterial};
 use log::{debug, info};
-use secure_storage_aidl_wrapper::OPEN_READ_WRITE;
+use secure_storage_aidl_wrapper::{SecureStorage, OPEN_READ_WRITE};
 use serde::{Deserialize, Serialize};
 
 const ROOT_KEK_CONTEXT: &[u8] = b"trusty_km_root_kek_v1";
@@ -46,12 +46,13 @@ const UNIQUE_ID_LABEL: &[u8] = b"UniqueID HBK 32B";
 #[derive(Debug)]
 pub(super) struct VmRetrieveKeyMaterial {
     hw_crypto_key: HwCryptoKey,
+    storage: SecureStorage,
 }
 
 impl VmRetrieveKeyMaterial {
     /// Creates a new `VmRetrieveKeyMaterial` instance.
-    pub(super) fn new(hw_crypto_key: HwCryptoKey) -> Self {
-        Self { hw_crypto_key }
+    pub(super) fn new(hw_crypto_key: HwCryptoKey, storage: SecureStorage) -> Self {
+        Self { hw_crypto_key, storage }
     }
 
     fn current_dice_policy_context(&self) -> KmResult<Vec<u8>> {
@@ -76,7 +77,7 @@ impl VmRetrieveKeyMaterial {
     }
 
     fn get_or_create_unique_id_dice_policy(&self) -> KmResult<Vec<u8>> {
-        let session = new_early_persistent_fs_session()?;
+        let session = new_early_persistent_fs_session(&self.storage)?;
         let file = session
             .open_file(UNIQUE_ID_KEY_DICE_POLICY_FILE, &OPEN_READ_WRITE)
             .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
