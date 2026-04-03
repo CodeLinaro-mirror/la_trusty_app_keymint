@@ -17,19 +17,17 @@
 //! Implementation of `DeviceHmac` trait for the KeyMint Security VM.
 
 use super::common::KmResult;
-use super::trusted_hal::new_hw_crypto_key;
 use hwcrypto_thal::HwCryptoHmac;
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::DeviceHmac;
 
 /// Implementation of DeviceHmac using the HwCryptoHmac backed by IHwCryptoKey Trusted HAL.
-pub(crate) struct VmDeviceHmac(HwCryptoHmac);
+pub(super) struct VmDeviceHmac(HwCryptoHmac);
 
 impl VmDeviceHmac {
     /// Creates a new `VmDeviceHmac` instance.
-    pub(crate) fn new() -> KmResult<Self> {
-        let hw_crypto_key = new_hw_crypto_key()?.into();
-        Ok(Self(hw_crypto_key))
+    pub(super) fn new(hw_crypto_hmac: HwCryptoHmac) -> Self {
+        Self(hw_crypto_hmac)
     }
 }
 

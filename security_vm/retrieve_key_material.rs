@@ -21,14 +21,14 @@
 //! ensure keys are hardware-bound and consistent.
 
 use super::common::{Context, KmResult};
-use super::trusted_hal::{new_early_persistent_fs_session, new_hw_crypto_key};
+use super::trusted_hal::new_early_persistent_fs_session;
 use crate::consts::keys::TRUSTY_KM_WRAPPING_KEY_SIZE;
 use alloc::boxed::Box;
 use hwcrypto_thal::{self, DeviceKeyId, DiceBoundDerivationKey, DiceBoundKeyResult, HwCryptoKey};
 use kmr_common::{crypto, km_err};
 use kmr_ta::device::{DeviceHmac, RetrieveKeyMaterial};
 use log::{debug, info};
-use secure_storage_aidl_wrapper::OPEN_READ_WRITE;
+use secure_storage_aidl_wrapper::{SecureStorage, OPEN_READ_WRITE};
 use serde::{Deserialize, Serialize};
 
 const ROOT_KEK_CONTEXT: &[u8] = b"trusty_km_root_kek_v1";
@@ -44,14 +44,15 @@ const UNIQUE_ID_LABEL: &[u8] = b"UniqueID HBK 32B";
 /// This struct maintains a persistent connection to the hardware crypto service to
 /// avoid the overhead of reconnecting for each key retrieval operation.
 #[derive(Debug)]
-pub struct VmRetrieveKeyMaterial {
+pub(super) struct VmRetrieveKeyMaterial {
     hw_crypto_key: HwCryptoKey,
+    storage: SecureStorage,
 }
 
 impl VmRetrieveKeyMaterial {
     /// Creates a new `VmRetrieveKeyMaterial` instance.
-    pub fn new() -> KmResult<Self> {
-        Ok(Self { hw_crypto_key: new_hw_crypto_key()? })
+    pub(super) fn new(hw_crypto_key: HwCryptoKey, storage: SecureStorage) -> Self {
+        Self { hw_crypto_key, storage }
     }
 
     fn current_dice_policy_context(&self) -> KmResult<Vec<u8>> {
@@ -76,7 +77,7 @@ impl VmRetrieveKeyMaterial {
     }
 
     fn get_or_create_unique_id_dice_policy(&self) -> KmResult<Vec<u8>> {
-        let session = new_early_persistent_fs_session()?;
+        let session = new_early_persistent_fs_session(&self.storage)?;
         let file = session
             .open_file(UNIQUE_ID_KEY_DICE_POLICY_FILE, &OPEN_READ_WRITE)
             .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;
