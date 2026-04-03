@@ -38,9 +38,9 @@ const DEFAULT_SECURE_STORAGE_SERVICE_NAME: &str =
 const HW_CRYPTO_KEY_SERVICE_NAME: &str =
     "android.hardware.security.see.hwcrypto.IHwCryptoKey/default";
 
-/// Creates a new IDeviceState binder
+/// Creates a new IDeviceState binder.
 ///
-/// This is a convenience function that connects to the `IDeviceState` service
+/// This is a convenience function that connects to the `IDeviceState` service.
 pub(super) fn new_device_state() -> Result<Strong<dyn IDeviceState>> {
     Ok(wait_for_interface::<dyn IDeviceState>(DEVICE_STATE_SERVICE_NAME)?)
 }
@@ -61,6 +61,7 @@ pub(super) fn new_early_persistent_fs_session() -> KmResult<Session> {
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))
 }
 
+/// Creates a new IHwCryptoKey binder.
 pub(super) fn new_hw_crypto_key() -> KmResult<HwCryptoKey> {
     let hw_crypto_key_service = wait_for_interface::<dyn IHwCryptoKey>(HW_CRYPTO_KEY_SERVICE_NAME)
         .map_err(|e| km_err!(SecureHwCommunicationFailed, "{:?}", e))?;

@@ -51,6 +51,11 @@ MODULE_RUSTFLAGS += \
 	--cfg 'feature="soft_attestation_fallback"' \
 	--cfg 'feature="auto_second_imei"' \
 
+ifeq (true,$(call TOBOOL,$(KEYMINT_PROVISIONING_VIA_HAL)))
+MODULE_RUSTFLAGS += \
+	--cfg 'feature="vm_provisioning_via_hal"'
+endif
+
 MODULE_RUST_TESTS := true
 
 # The port tests are built and installed regardless of whether the KeyMint Rust TA
