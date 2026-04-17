@@ -71,6 +71,7 @@ impl<T: AttestationOps + 'static> IVmAttestation for VmAttestation<T> {
             GenerateCertificateRequestParams {
                 keys_to_sign: keys_to_sign.iter().map(|k| k.macedPublicKey.to_vec()).collect(),
                 challenge: challenge.to_vec(),
+                uds_certs: None,
             },
             &*self.ops,
         )
