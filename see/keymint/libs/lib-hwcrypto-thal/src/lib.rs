@@ -64,7 +64,7 @@ pub type OpaqueKey = Strong<dyn IOpaqueKey>;
 /// This struct holds a strong reference to the remote binder service, providing
 /// high-level methods for key derivation and management operations. An instance of
 /// this struct represents an active connection.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HwCryptoKey {
     inner: Strong<dyn IHwCryptoKey>,
 }
