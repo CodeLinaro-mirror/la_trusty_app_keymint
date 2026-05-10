@@ -16,7 +16,7 @@
 //! Implementation of the `RetrieveRpcArtifacts` trait for the KeyMint Security VM.
 
 use super::common::KmResult;
-use crate::TrustyRpc;
+use crate::{RequireUdsCertificates, TrustyRpc};
 use alloc::sync::Arc;
 use hwbcc::{get_bcc, HwBccMode, HWBCC_MAX_RESP_PAYLOAD_LENGTH};
 use kmr_common::{crypto, rpc_err};
@@ -27,7 +27,7 @@ use kmr_wire::rpc;
 use std::sync::Mutex;
 
 /// A wrapper around `TrustyRpc` for use in a VM environment.
-pub struct VmTrustyRpc {
+pub(super) struct VmTrustyRpc {
     /// The underlying `TrustyRpc` instance that handles HMAC and signing.
     inner: TrustyRpc,
     /// Buffer for UDS certificates.
@@ -36,21 +36,26 @@ pub struct VmTrustyRpc {
 
 impl VmTrustyRpc {
     /// Create a new `VmTrustyRpc`.
-    pub fn new(rng: &mut dyn crypto::Rng) -> Self {
+    pub(super) fn new(rng: &mut dyn crypto::Rng) -> Self {
         Self {
-            inner: TrustyRpc::new_with_signer_name(rng, "placeholder_ignored"),
+            // TODO(b/498740406): Decouple VmTrustyRpc from TrustyRpc
+            inner: TrustyRpc::new_with_signer_name(
+                rng,
+                "placeholder_ignored",
+                RequireUdsCertificates(false),
+            ),
             uds_certs: Mutex::new(Vec::new()),
         }
     }
 
     /// Sets the CBOR-encoded UDS certificates
-    pub fn set_uds_certs(&self, certs: Vec<u8>) {
+    pub(super) fn set_uds_certs(&self, certs: Vec<u8>) {
         let mut lock = self.uds_certs.lock().expect("Mutex poisoned");
         *lock = certs;
     }
 }
 
-pub struct SharedVmTrustyRpc(pub Arc<VmTrustyRpc>);
+pub(super) struct SharedVmTrustyRpc(pub Arc<VmTrustyRpc>);
 
 impl RetrieveRpcArtifacts for SharedVmTrustyRpc {
     fn derive_bytes_from_hbk(
